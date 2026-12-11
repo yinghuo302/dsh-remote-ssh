@@ -16,6 +16,7 @@ import * as modSecrets from './lib/secrets.js'
 import * as modServers from './lib/servers.js'
 import * as modQuick from './lib/quick.js'
 import * as modSsh from './lib/ssh.js'
+import * as modUiSessions from './lib/ui-sessions.js'
 import * as modSftp from './lib/sftp.js'
 import * as modFiles from './lib/files.js'
 import * as modDialog from './lib/dialog.js'
@@ -35,6 +36,7 @@ const MODULES = [
   ['servers', modServers],
   ['quick', modQuick],
   ['ssh', modSsh],
+  ['ui-sessions', modUiSessions],
   ['sftp', modSftp],
   ['files', modFiles],
   ['dialog', modDialog],

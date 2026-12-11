@@ -1,4 +1,5 @@
 export function pendingKey(request) {
+  if (request.scope === 'ui-session') return 'ui-session:' + request.connectionId
   return (request.scope === 'ai' ? 'ai:' : 'ui:') + request.serverId
 }
 

@@ -364,6 +364,8 @@ try {
       "ssh.states 变为 'connected'"
     )
     expect(created.mock1.stats.auths >= 1, '假服务器至少成功认证一次', 'auths=' + created.mock1.stats.auths)
+    await sleep(250)
+    expect(created.mock1.stats.sftpSessions === 0, 'SSH 连接不自动打开 SFTP', created.mock1.stats.sftpSessions)
     return "status=connected auths=" + created.mock1.stats.auths + ' fingerprint=' + String(state.fingerprint && state.fingerprint.sha256).slice(0, 22) + '…'
   })
 

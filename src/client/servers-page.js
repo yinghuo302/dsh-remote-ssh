@@ -825,8 +825,9 @@ export function HostKeyDialog(props) {
       setBusy(true)
       setErrorMessage(null)
       try {
-        await rpc('hostkey.answer', {
+        await rpc(request.scope === 'ui-session' ? 'ui.session.hostkey' : 'hostkey.answer', {
           serverId: request.serverId,
+          connectionId: request.connectionId,
           scope: request.scope,
           requestId: request.requestId,
           accept: !!accept,
@@ -986,8 +987,9 @@ export function AuthDialog(props) {
     setBusy(true)
     setErrorMessage(null)
     try {
-      await rpc('auth.answer', {
+      await rpc(request.scope === 'ui-session' ? 'ui.session.auth' : 'auth.answer', {
         serverId: request.serverId,
+        connectionId: request.connectionId,
         scope: request.scope,
         requestId: request.requestId,
         responses: prompts.map((prompt, index) => String(values[index] || ''))
@@ -1011,7 +1013,7 @@ export function AuthDialog(props) {
   const cancel = useCallback(async () => {
     setBusy(true)
     try {
-      await rpc('auth.answer', { serverId: request.serverId, scope: request.scope, requestId: request.requestId, cancel: true })
+      await rpc(request.scope === 'ui-session' ? 'ui.session.auth' : 'auth.answer', { serverId: request.serverId, connectionId: request.connectionId, scope: request.scope, requestId: request.requestId, cancel: true })
       if (onDone) onDone()
     } catch (error) {
       setErrorMessage(errorText(error))

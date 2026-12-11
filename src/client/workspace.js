@@ -377,8 +377,10 @@ function QuickCommands({ serverId, onInsert, onToast, onClose }) {
 
 // ── 工作台 ──────────────────────────────────────────────────────────────────
 /** props: { server, state, onToast } */
-export function Workspace({ server, state, onToast, registerOpenFile }) {
+export function Workspace({ server, state, onToast, registerOpenFile, filesOpen }) {
   const serverId = server.id
+  const [fileAccessEnabled, setFileAccessEnabled] = useState(!!filesOpen)
+  useEffect(() => { if (filesOpen) setFileAccessEnabled(true) }, [filesOpen])
   const [tabs, setTabs] = useState([])
   const [panels, setPanels] = useState([])
   const [activeKey, setActiveKey] = useState(null)
@@ -988,6 +990,7 @@ export function Workspace({ server, state, onToast, registerOpenFile }) {
         }
       })
     }
+    if (!fileAccessEnabled && !filesOpen) return e(Empty, { icon: 'file', title: '文件面板已关闭', hint: '打开文件面板后加载文件。' })
     return e(EditorPane, {
       serverId,
       path: tab.path,

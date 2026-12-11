@@ -88,7 +88,7 @@ function sameState(a, b) {
 // ssh.states 返回的 pendings 形状做兼容处理
 function normalizePendingHost(entry) {
   if (!entry) return null
-  if (entry.pending) return { serverId: entry.serverId, scope: entry.scope, requestId: entry.pending.requestId, pending: entry.pending }
+  if (entry.pending) return { serverId: entry.serverId, scope: entry.scope, connectionId: entry.connectionId, requestId: entry.pending.requestId, pending: entry.pending }
   if (entry.host && entry.algo) return { serverId: entry.serverId, scope: entry.scope, pending: entry }
   return null
 }
@@ -99,6 +99,7 @@ function normalizePendingAuth(entry) {
     return {
       serverId: entry.serverId,
       scope: entry.scope,
+      connectionId: entry.connectionId,
       requestId: entry.requestId,
       name: entry.name || '',
       instructions: entry.instructions || '',
@@ -216,7 +217,7 @@ export function App(props) {
   )
   // 服务器列表抽屉：默认打开（首次进入直接看到列表）；已有选中项时收起
   const [serversOpen, setServersOpen] = useState(true)
-  const [filesOpen, setFilesOpen] = useState(true)
+  const [filesOpen, setFilesOpen] = useState(false)
   const [filesWidth, setFilesWidth] = useState(() => clampWidth(readStored(FILES_WIDTH_KEY, FILES_WIDTH_DEFAULT)))
   // 文件面板 → 工作台 的「打开文件标签」通道（Workspace 挂载时把自己的 openFileTab 注册进来）
   const openFileRef = useRef(null)
@@ -365,7 +366,7 @@ export function App(props) {
             serverId: event.serverId,
             kind: pending && pending.kind
           })
-          setHostkeyRequests(current => updatePending(current, { serverId: event.serverId, scope: event.scope, requestId: pending?.requestId || event.requestId, pending }, !!pending))
+          setHostkeyRequests(current => updatePending(current, { serverId: event.serverId, scope: event.scope, connectionId: event.connectionId, requestId: pending?.requestId || event.requestId, pending }, !!pending))
           return
         }
         case 'auth': {
@@ -377,6 +378,7 @@ export function App(props) {
           setAuthRequests(current => updatePending(current, {
             serverId: event.serverId,
             scope: event.scope,
+            connectionId: event.connectionId,
             requestId: event.requestId,
             name: event.name || '',
             instructions: event.instructions || '',
@@ -694,7 +696,7 @@ export function App(props) {
 
   const hostkeyNode = hostkeyRequest
     ? e(HostKeyDialog, {
-        key: 'hostkey-' + (hostkeyRequest.scope || 'ui') + '-' + hostkeyRequest.serverId,
+        key: 'hostkey-' + (hostkeyRequest.scope || 'ui') + '-' + (hostkeyRequest.connectionId || hostkeyRequest.serverId) + '-' + hostkeyRequest.requestId,
         request: hostkeyRequest,
         serverName: (servers.find((item) => item.id === hostkeyRequest.serverId) || {}).name || '',
         onDone: () => setHostkeyRequests(current => updatePending(current, hostkeyRequest, false)),
@@ -830,6 +832,7 @@ export function App(props) {
       server: selected,
       state: selectedState,
       onToast: toast,
+      filesOpen,
       registerOpenFile
     })
   } else {
