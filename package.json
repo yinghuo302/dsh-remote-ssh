@@ -81,7 +81,7 @@
     "test:agent": "node scripts/test-ssh-agent.mjs",
     "test:workbench": "node scripts/test-workbench-ui.mjs",
     "test:ai": "node scripts/test-ai-tools.mjs && node scripts/test-isolation.mjs && node scripts/test-ui-sessions.mjs && node scripts/test-sftp-lazy.mjs && node scripts/test-session-ui.mjs",
-    "test:release": "node --test scripts/test-release.mjs scripts/test-release-workflow.mjs",
+    "test:release": "node --test scripts/test-release.mjs scripts/test-release-version.mjs scripts/test-release-git.mjs scripts/test-release-workflow.mjs",
     "mock": "node scripts/serve-mock.mjs"
   }
 }

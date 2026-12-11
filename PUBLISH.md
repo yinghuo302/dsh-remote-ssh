@@ -1,39 +1,24 @@
 # GitHub Release 发布
 
-此仓库只自动发布 GitHub Release 安装包，**不会发布 npm**。本插件包名仍为上游的 `dsh-remote-ssh`；不要在没有包所有权和明确授权的情况下发布同名 npm 包。
+本仓库只发布 GitHub Release 安装包，不会自动发布 npm。发布前请确认代码已推送到默认分支，并在 `CHANGELOG.md` 的 `[Unreleased]` 下写好非空更新说明。
 
-## 发版准备
+## 发版
 
-1. 更新 `package.json` 的 `version`，并在 `CHANGELOG.md` 顶部新增对应版本说明，例如：
+在 GitHub Actions → **Release** → **Run workflow** 中选择默认分支：
 
-   ```markdown
-   ## 1.2.1 — 2026-12-11
+- `release_version`：正式版本，例如 `1.3.0`，不带 `v` 和预发布后缀；
+- `mode`：通常选 `new`；只有按下述条件恢复已有发布时才选 `resume`。
 
-   - 描述本版本变更
-   ```
+工作流把 `[Unreleased]` 内容转换为带 UTC 日期的正式版本日志，同步 `package.json`，提交正式版本并原子推送分支及 `v1.3.0` tag。在 tag 指向的提交上构建测试并创建 Release，附件名称为 **`dsh-remote-ssh-1.3.0.tgz`**。Release 验证成功且默认分支未前进时，再提交下一开发版本 `1.3.1-dev.0`。下个开发版本按 patch 加一自动推导，不需要输入。
 
-   支持 `## [1.2.1] - 2026-12-11`；日期必须有效且内容非空。标签必须为 `v` 加上包版本（预发布也可用，例如 `v1.2.1-rc.1`）。
-2. 本地执行 `npm run test:release`。完整构建依赖由 `build-deps/package-lock.json` 锁定；执行 `npm ci --prefix build-deps --ignore-scripts`，设置 `DSH_SSH_BUILD_ROOT` 为 `build-deps` 的绝对路径，确保插件根目录能解析该目录中的 `ssh2`，再执行 `npm run build`、`npm run test:ai`、`npm run test:system`、`npm run smoke`、`npm run check` 和 `node scripts/integration.mjs`。详见工作流。
-3. 提交后，在用户确认发版的情况下创建并推送标签，例如：
+现在推送普通 tag **不会**启动该工作流；工作流使用同一次运行完成全部阶段，避免 `GITHUB_TOKEN` 创建的 tag 不触发后续工作流。需要 Actions 具备仓库写权限；若默认分支或 tag 受保护，管理员须明确配置允许该工作流身份写入，否则会安全失败，不会绕过保护。
 
-   ```bash
-   git tag v1.2.1
-   git push origin main
-   git push origin v1.2.1
-   ```
+## 失败与恢复
 
-   不要随意重打或强制覆盖已公开的标签。修改完代码但未推送标签不会触发发布。
+- 如果版本提交/tag 的原子推送之前失败，可修复后使用 `new` 重试。
+- 如果 tag 已创建但构建或 Release 阶段失败，只能在默认分支仍指向该 tag 的原始提交时，使用**相同版本**和 `resume`。不得重打、移动或强推已公开 tag；需要修改代码时发布新版本。
+- Release 已存在时，只有已有同名附件与验证产物字节一致才会继续，绝不自动覆盖不同附件。`resume` 可补传缺少的目标附件，并在核对附件一致后发布已有草稿；不会覆盖已有附件。构建结果不同或远端状态不明时请人工检查。
+- Release 已成功但默认分支在推进开发版前被其他人修改时，自动步骤停止；请人工审查并提交下一个开发版本。若仅因临时权限或网络故障且默认分支仍为发布提交，可以使用 `resume`。
+- `new` 和 `resume` 必须从默认分支运行；同仓库的发布任务串行执行。管理员应保护发版 tag 不被修改，禁止并发的人工分支操作。
 
-## 工作流
-
-推送 `v*` 标签自动触发；也可在 Actions → Release → Run workflow 输入已存在的标签。无论何种触发，验证均检出标签指向的提交，而非分支头。目标提交必须已经包含发布脚本和锁定依赖；早于这些文件的旧标签无法用新工作流构建。
-
-`verify` 比对标签和包版本，提取对应 CHANGELOG，按锁文件安装独立构建依赖，构建并运行测试，然后用 `npm pack` 生成 `dsh-remote-ssh.tgz` 并检查包内关键文件。`release` 下载该**同一份**构建产物，检查远程标签仍指向已验证的提交，再创建 GitHub Release（预发布标签自动标为 prerelease）；前置验证失败时不会创建 Release。检查与发布之间不是原子操作，请在仓库中保护发布标签、禁止修改或删除。需要仓库允许 GitHub Actions 的 `contents: write` 权限。
-
-发布后可从对应 Release 下载 `dsh-remote-ssh.tgz`，或使用最新正式版地址：
-
-```text
-https://github.com/yinghuo302/dsh-remote-ssh/releases/latest/download/dsh-remote-ssh.tgz
-```
-
-本工作流不触发 npm 发布，也不会自动创建或推送标签。手动重试只重新构建指定标签，依赖版本固定在该标签的锁文件中。
+版本化文件名不再兼容旧的 `releases/latest/download/dsh-remote-ssh.tgz` 固定地址；请从相应 Release 下载带版本号的附件。

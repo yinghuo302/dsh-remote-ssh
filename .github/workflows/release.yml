@@ -1,60 +1,119 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing release tag (for example v1.2.1)
+      release_version:
+        description: Stable release version, for example 1.3.0 (no v prefix)
         required: true
         type: string
+      mode:
+        description: Create a release, or resume an existing release tag
+        required: true
+        type: choice
+        default: new
+        options: [new, resume]
 
 env:
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  RELEASE_VERSION: ${{ inputs.release_version }}
+  RELEASE_MODE: ${{ inputs.mode }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   DSH_SSH_BUILD_ROOT: ${{ github.workspace }}/build-deps
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.repository }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  verify:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    permissions:
+      contents: write
     outputs:
-      commit: ${{ steps.commit.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      next: ${{ steps.release.outputs.next }}
+      asset: ${{ steps.release.outputs.asset }}
     steps:
-      - name: Validate tag syntax
-        shell: bash
+      - name: Require default branch dispatch
+        env:
+          DISPATCH_REF: ${{ github.ref }}
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo '::error::Invalid release tag'
-            exit 1
-          fi
+          test "$DISPATCH_REF" = "refs/heads/$DEFAULT_BRANCH" || { echo '::error::Run the workflow from the default branch'; exit 1; }
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare release commit and tag
+        id: release
+        env:
+          DISPATCH_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DISPATCH_SHA" || { echo '::error::Default branch changed since dispatch'; exit 1; }
+          node scripts/release-version.mjs validate "$RELEASE_VERSION"
+          tag="v$RELEASE_VERSION"
+          if [ "$RELEASE_MODE" = new ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo '::error::Release tag already exists; use resume only for the original commit'; exit 1
+            else
+              result=$?; test "$result" = 2 || exit "$result"
+            fi
+            status="$(curl -sS -o "$RUNNER_TEMP/preflight-release.json" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+            test "$status" = 404 || { echo "::error::Release already exists or cannot be checked (HTTP $status)"; exit 1; }
+            node scripts/release-version.mjs prepare "$RELEASE_VERSION" "$(date -u +%F)"
+            node scripts/release-version.mjs check "$RELEASE_VERSION"
+            node scripts/release-notes.mjs "$tag" "$RUNNER_TEMP/preflight-notes.md"
+            node --test scripts/test-release-version.mjs
+            git diff --check
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- package.json CHANGELOG.md
+            git diff --cached --quiet && { echo '::error::No release changes'; exit 1; }
+            git commit -m "chore: release $tag"
+            git tag -a "$tag" -m "Release $tag"
+            git push --atomic origin "HEAD:refs/heads/$DEFAULT_BRANCH" "refs/tags/$tag:refs/tags/$tag"
+          elif [ "$RELEASE_MODE" = resume ]; then
+            git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)" || { echo '::error::Resume requires the tag to point at the current default branch'; exit 1; }
+            node scripts/release-version.mjs check "$RELEASE_VERSION"
+          else
+            echo '::error::Unknown release mode'; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "next=$(node scripts/release-version.mjs derive "$RELEASE_VERSION")" >> "$GITHUB_OUTPUT"
+          echo "asset=dsh-remote-ssh-$RELEASE_VERSION.tgz" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
           persist-credentials: false
-      - name: Record verified commit
-        id: commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: build-deps/package-lock.json
-      - name: Verify tag and release notes
+      - name: Verify immutable release source and notes
+        env:
+          VERIFIED_COMMIT: ${{ needs.prepare.outputs.commit }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          pkg="$(node -p "require('./package.json').version")"
-          if [ "v$pkg" != "$RELEASE_TAG" ]; then
-            echo "::error::tag $RELEASE_TAG does not match package.json version $pkg"
-            exit 1
-          fi
+          test "$(git rev-parse HEAD)" = "$VERIFIED_COMMIT"
+          node scripts/release-version.mjs check "$RELEASE_VERSION"
           node scripts/release-notes.mjs "$RELEASE_TAG" "$RUNNER_TEMP/release-notes.md"
       - name: Install locked build dependencies
         run: |
@@ -74,10 +133,8 @@ jobs:
       - name: Pack and check installable bundle
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
-          version="$(node -p "require('./package.json').version")"
-          cp "$RUNNER_TEMP/dsh-remote-ssh-$version.tgz" "$RUNNER_TEMP/dsh-remote-ssh.tgz"
           mkdir -p "$RUNNER_TEMP/packed-plugin"
-          tar -xzf "$RUNNER_TEMP/dsh-remote-ssh.tgz" -C "$RUNNER_TEMP/packed-plugin"
+          tar -xzf "$RUNNER_TEMP/dsh-remote-ssh-$RELEASE_VERSION.tgz" -C "$RUNNER_TEMP/packed-plugin"
           test -f "$RUNNER_TEMP/packed-plugin/package/host/index.js"
           test -f "$RUNNER_TEMP/packed-plugin/package/client/client.js"
           test -f "$RUNNER_TEMP/packed-plugin/package/client/popout.js"
@@ -85,14 +142,14 @@ jobs:
           node --input-type=module -e 'const m = await import(process.argv[1]); if (typeof m.apply !== "function") process.exit(1)' "file://$RUNNER_TEMP/packed-plugin/package/host/index.js"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-bundle
+          name: release-bundle-${{ needs.prepare.outputs.tag }}
           path: |
-            ${{ runner.temp }}/dsh-remote-ssh.tgz
+            ${{ runner.temp }}/${{ needs.prepare.outputs.asset }}
             ${{ runner.temp }}/release-notes.md
           if-no-files-found: error
 
   release:
-    needs: verify
+    needs: [prepare, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -100,25 +157,88 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: release-bundle
+          name: release-bundle-${{ needs.prepare.outputs.tag }}
           path: ${{ runner.temp }}/release-bundle
-      - name: Confirm tag still points to verified commit
+      - name: Confirm tag and check for existing release
+        id: existing
         env:
           GH_TOKEN: ${{ github.token }}
-          VERIFIED_SHA: ${{ needs.verify.outputs.commit }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          VERIFIED_SHA: ${{ needs.prepare.outputs.commit }}
+          RELEASE_ASSET: ${{ needs.prepare.outputs.asset }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > /dev/null
+          set -euo pipefail
           current="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)"
-          if [ "$current" != "$VERIFIED_SHA" ]; then
-            echo '::error::Release tag changed after verification'
-            exit 1
+          test "$current" = "$VERIFIED_SHA" || { echo '::error::Tag changed after verification'; exit 1; }
+          status="$(curl -sS -o "$RUNNER_TEMP/existing-release.json" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          if [ "$status" = 404 ]; then
+            echo 'exists=false' >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 200 ]; then
+            test "$RELEASE_MODE" = resume || { echo '::error::Release already exists; use resume for the original tag'; exit 1; }
+            node -e 'const r=require(process.argv[1]); if(r.prerelease || !Array.isArray(r.assets) || r.assets.filter(a=>a.name === process.argv[2]).length > 1) process.exit(1)' "$RUNNER_TEMP/existing-release.json" "$RELEASE_ASSET"
+            present="$(node -e 'const r=require(process.argv[1]); console.log(r.assets.some(a=>a.name === process.argv[2]))' "$RUNNER_TEMP/existing-release.json" "$RELEASE_ASSET")"
+            if [ "$present" = false ]; then
+              test "$RELEASE_MODE" = resume || { echo '::error::Release already exists without its artifact'; exit 1; }
+              gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/release-bundle/$RELEASE_ASSET" --repo "$GITHUB_REPOSITORY"
+            fi
+            mkdir -p "$RUNNER_TEMP/existing-release"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$RELEASE_ASSET" --dir "$RUNNER_TEMP/existing-release"
+            cmp "$RUNNER_TEMP/release-bundle/$RELEASE_ASSET" "$RUNNER_TEMP/existing-release/$RELEASE_ASSET" || { echo '::error::Existing release artifact differs; refusing to overwrite'; exit 1; }
+            if node -e 'process.exit(require(process.argv[1]).draft ? 0 : 1)' "$RUNNER_TEMP/existing-release.json"; then
+              test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$VERIFIED_SHA"
+              gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+            fi
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Unable to inspect existing release (HTTP $status)"; exit 1
           fi
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_ASSET: ${{ needs.prepare.outputs.asset }}
+        run: gh release create "$RELEASE_TAG" "$RUNNER_TEMP/release-bundle/$RELEASE_ASSET" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file "$RUNNER_TEMP/release-bundle/release-notes.md"
+      - name: Verify published release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          VERIFIED_SHA: ${{ needs.prepare.outputs.commit }}
+          RELEASE_ASSET: ${{ needs.prepare.outputs.asset }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$VERIFIED_SHA"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > "$RUNNER_TEMP/published-release.json"
+          node -e 'const r=require(process.argv[1]); if(r.isDraft || r.isPrerelease || !r.assets?.some(a=>a.name === process.argv[2])) process.exit(1)' "$RUNNER_TEMP/published-release.json" "$RELEASE_ASSET"
+          mkdir -p "$RUNNER_TEMP/published-release"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$RELEASE_ASSET" --dir "$RUNNER_TEMP/published-release"
+          cmp "$RUNNER_TEMP/release-bundle/$RELEASE_ASSET" "$RUNNER_TEMP/published-release/$RELEASE_ASSET"
+
+  next-dev:
+    needs: [prepare, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          body_path: ${{ runner.temp }}/release-bundle/release-notes.md
-          files: ${{ runner.temp }}/release-bundle/dsh-remote-ssh.tgz
-          fail_on_unmatched_files: true
-          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
-          draft: false
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Advance default branch to next development version
+        env:
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+          NEXT_DEV_VERSION: ${{ needs.prepare.outputs.next }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT" || { echo '::error::Default branch advanced after release; update the development version manually'; exit 1; }
+          node scripts/release-version.mjs advance "$RELEASE_VERSION"
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- package.json
+          git commit -m "chore: start $NEXT_DEV_VERSION"
+          git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
+          test "$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)" = "$(git rev-parse HEAD)"
