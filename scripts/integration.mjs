@@ -346,6 +346,26 @@ try {
     return 'sha256=' + sha.slice(0, 22) + '… acceptedAt=' + view.hostFingerprint.acceptedAt
   })
 
+  await step('4.ai', 'AI 工具复用连接执行命令', async () => {
+    const { registerAiTools } = await import('../lib/ai-tools.js')
+    const tools = new Map()
+    const dispose = registerAiTools({
+      tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
+      on() { return () => {} }
+    }, hub)
+    try {
+      const list = await tools.get('ssh_list_servers').execute()
+      expect(list.servers.some(item => item.id === created.serverId && item.state.status === 'connected'), 'AI 列表包含已连接服务器', list)
+      const before = created.mock1.stats.auths
+      const connection = await tools.get('ssh_connect').execute({ serverId: created.serverId })
+      expect(connection.state.status === 'connected', '复用现有连接', connection)
+      const result = await tools.get('ssh_exec').execute({ serverId: created.serverId, command: 'pwd' }, { signal: new AbortController().signal })
+      expect(result.code === 0 && result.stdout.trim() === MOCK_HOME, '返回远端命令结果', result)
+      expect(created.mock1.stats.auths === before, '命令复用同一个 SSH 连接', created.mock1.stats.auths)
+      return 'stdout=' + result.stdout.trim() + ' code=' + result.code
+    } finally { dispose() }
+  })
+
   // ═══ 5. 终端：openTerminal / input / closeTerminal ════════════════════════
   await step('5.1', 'ssh.openTerminal（cwd=/home/tester）', async () => {
     const res = await rpcOk('ssh.openTerminal', { serverId: created.serverId, cols: 80, rows: 24, cwd: MOCK_HOME })

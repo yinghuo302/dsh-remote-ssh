@@ -48,8 +48,8 @@ const fakeCtx = {
     const cleanup = fn()
     if (typeof cleanup === 'function') cleanups.push(cleanup)
   },
-  inject(_names, callback) {
-    callback(fakeCtx)
+  inject(names, callback) {
+    if (names.every((name) => fakeCtx[name])) callback(fakeCtx)
   },
 }
 

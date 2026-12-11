@@ -40,6 +40,14 @@ dsh plugin --profile desktop add dsh-remote-ssh
 
 ---
 
+## AI SSH 工具（本地修改版）
+
+在「远程服务器」工作台添加服务器后，AI 可使用 `ssh_list_servers` 查看无凭据的服务器列表及状态，使用 `ssh_connect` 发起或复用连接，再用 `ssh_exec` 执行命令并查看退出码、stdout、stderr 和截断标记。首次连接的主机指纹确认、交互认证仍需用户在工作台完成。连接和执行会进入 DSH 审批流程，具体结果受当前审批策略影响。
+
+**远程命令不受本地文件沙箱限制**，可以修改远程系统；输出可能包含敏感信息并进入会话记录。连接由插件共享，不按 AI 会话隔离；每条命令使用独立 shell，`cd` 和环境变量不会跨命令保留。每个输出流最多 4 MiB，命令最长 120 秒；取消或超时关闭 SSH 通道，但不能保证远端进程终止。连接断开后上游插件可能自动重连，插件卸载或 DSH 退出时关闭连接。
+
+本地源码安装：在插件管理器中选择本目录，或使用 `dsh plugin --profile <profile> add /path/to/dsh-remote-ssh`。请勿安装 npm 上同名原版来替代本地修改版。
+
 ## 功能
 
 | 模块 | 内容 |
@@ -120,7 +128,7 @@ dsh plugin --profile desktop add dsh-remote-ssh
 
 ```bash
 mkdir dsh-remote-ssh-build && cd dsh-remote-ssh-build
-pnpm init && pnpm add -D esbuild @xterm/xterm @xterm/addon-fit @xterm/addon-search @xterm/addon-webgl \
+pnpm init && pnpm add -D esbuild ssh2 @xterm/xterm @xterm/addon-fit @xterm/addon-search @xterm/addon-webgl \
   @codemirror/state @codemirror/view @codemirror/commands @codemirror/language @codemirror/theme-one-dark \
   @codemirror/legacy-modes @codemirror/lang-{javascript,python,html,css,json,markdown,xml,sql,cpp,java,rust,go,php}
 

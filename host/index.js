@@ -18,7 +18,11 @@ var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require
   throw Error('Dynamic require of "' + x + '" is not supported');
 });
 var __commonJS = (cb, mod) => function __require2() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
 };
 var __export = (target, all) => {
   for (var name2 in all)
@@ -41,9 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/asn1/lib/ber/errors.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/errors.js
 var require_errors = __commonJS({
-  "node_modules/asn1/lib/ber/errors.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/errors.js"(exports, module) {
     module.exports = {
       newInvalidAsn1Error: function(msg) {
         var e = new Error();
@@ -55,9 +59,9 @@ var require_errors = __commonJS({
   }
 });
 
-// node_modules/asn1/lib/ber/types.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/types.js
 var require_types = __commonJS({
-  "node_modules/asn1/lib/ber/types.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/types.js"(exports, module) {
     module.exports = {
       EOC: 0,
       Boolean: 1,
@@ -95,9 +99,9 @@ var require_types = __commonJS({
   }
 });
 
-// node_modules/safer-buffer/safer.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/safer-buffer@2.1.2/node_modules/safer-buffer/safer.js
 var require_safer = __commonJS({
-  "node_modules/safer-buffer/safer.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/safer-buffer@2.1.2/node_modules/safer-buffer/safer.js"(exports, module) {
     "use strict";
     var buffer = __require("buffer");
     var Buffer2 = buffer.Buffer;
@@ -163,9 +167,9 @@ var require_safer = __commonJS({
   }
 });
 
-// node_modules/asn1/lib/ber/reader.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/reader.js
 var require_reader = __commonJS({
-  "node_modules/asn1/lib/ber/reader.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/reader.js"(exports, module) {
     var assert = __require("assert");
     var Buffer2 = require_safer().Buffer;
     var ASN1 = require_types();
@@ -328,9 +332,9 @@ var require_reader = __commonJS({
   }
 });
 
-// node_modules/asn1/lib/ber/writer.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/writer.js
 var require_writer = __commonJS({
-  "node_modules/asn1/lib/ber/writer.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/writer.js"(exports, module) {
     var assert = __require("assert");
     var Buffer2 = require_safer().Buffer;
     var ASN1 = require_types();
@@ -571,9 +575,9 @@ var require_writer = __commonJS({
   }
 });
 
-// node_modules/asn1/lib/ber/index.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/index.js
 var require_ber = __commonJS({
-  "node_modules/asn1/lib/ber/index.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/index.js"(exports, module) {
     var errors = require_errors();
     var types = require_types();
     var Reader = require_reader();
@@ -595,9 +599,9 @@ var require_ber = __commonJS({
   }
 });
 
-// node_modules/asn1/lib/index.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/index.js
 var require_lib = __commonJS({
-  "node_modules/asn1/lib/index.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/index.js"(exports, module) {
     var Ber = require_ber();
     module.exports = {
       Ber,
@@ -607,9 +611,9 @@ var require_lib = __commonJS({
   }
 });
 
-// node_modules/tweetnacl/nacl-fast.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/tweetnacl@0.14.5/node_modules/tweetnacl/nacl-fast.js
 var require_nacl_fast = __commonJS({
-  "node_modules/tweetnacl/nacl-fast.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/tweetnacl@0.14.5/node_modules/tweetnacl/nacl-fast.js"(exports, module) {
     (function(nacl) {
       "use strict";
       var gf = function(init) {
@@ -2827,9 +2831,9 @@ var require_nacl_fast = __commonJS({
   }
 });
 
-// node_modules/bcrypt-pbkdf/index.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/bcrypt-pbkdf@1.0.2/node_modules/bcrypt-pbkdf/index.js
 var require_bcrypt_pbkdf = __commonJS({
-  "node_modules/bcrypt-pbkdf/index.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/bcrypt-pbkdf@1.0.2/node_modules/bcrypt-pbkdf/index.js"(exports, module) {
     "use strict";
     var crypto_hash_sha512 = require_nacl_fast().lowlevel.crypto_hash;
     var BLF_J = 0;
@@ -4080,9 +4084,9 @@ var require_bcrypt_pbkdf = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/constants.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/constants.js
 var require_constants = __commonJS({
-  "node_modules/ssh2/lib/protocol/constants.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/constants.js"(exports, module) {
     "use strict";
     var crypto = __require("crypto");
     var cpuInfo;
@@ -4472,9 +4476,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/utils.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/utils.js
 var require_utils = __commonJS({
-  "node_modules/ssh2/lib/protocol/utils.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/utils.js"(exports, module) {
     "use strict";
     var Ber = require_lib().Ber;
     var DISCONNECT_REASON;
@@ -4789,9 +4793,9 @@ var require_utils = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/crypto/poly1305.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto/poly1305.js
 var require_poly1305 = __commonJS({
-  "node_modules/ssh2/lib/protocol/crypto/poly1305.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto/poly1305.js"(exports, module) {
     var createPoly1305 = (function() {
       var _scriptDir = typeof document !== "undefined" && document.currentScript ? document.currentScript.src : void 0;
       if (typeof __filename !== "undefined") _scriptDir = _scriptDir || __filename;
@@ -5217,9 +5221,9 @@ var require_poly1305 = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/crypto.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto.js
 var require_crypto = __commonJS({
-  "node_modules/ssh2/lib/protocol/crypto.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto.js"(exports, module) {
     "use strict";
     var {
       createCipheriv: createCipheriv2,
@@ -6541,9 +6545,9 @@ var require_crypto = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/keyParser.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/keyParser.js
 var require_keyParser = __commonJS({
-  "node_modules/ssh2/lib/protocol/keyParser.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/keyParser.js"(exports, module) {
     "use strict";
     var {
       createDecipheriv: createDecipheriv2,
@@ -6568,11 +6572,11 @@ var require_keyParser = __commonJS({
       readUInt32BE,
       writeUInt32BE
     } = require_utils();
-    var SYM_HASH_ALGO = Symbol("Hash Algorithm");
-    var SYM_PRIV_PEM = Symbol("Private key PEM");
-    var SYM_PUB_PEM = Symbol("Public key PEM");
-    var SYM_PUB_SSH = Symbol("Public key SSH");
-    var SYM_DECRYPTED = Symbol("Decrypted Key");
+    var SYM_HASH_ALGO = /* @__PURE__ */ Symbol("Hash Algorithm");
+    var SYM_PRIV_PEM = /* @__PURE__ */ Symbol("Private key PEM");
+    var SYM_PUB_PEM = /* @__PURE__ */ Symbol("Public key PEM");
+    var SYM_PUB_SSH = /* @__PURE__ */ Symbol("Public key SSH");
+    var SYM_DECRYPTED = /* @__PURE__ */ Symbol("Decrypted Key");
     var CIPHER_INFO_OPENSSL = /* @__PURE__ */ Object.create(null);
     {
       const keys = Object.keys(CIPHER_INFO);
@@ -7782,9 +7786,9 @@ ${formatted}-----END ${type} KEY-----`;
   }
 });
 
-// node_modules/ssh2/lib/agent.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/agent.js
 var require_agent = __commonJS({
-  "node_modules/ssh2/lib/agent.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/agent.js"(exports, module) {
     "use strict";
     var { Socket } = __require("net");
     var { Duplex } = __require("stream");
@@ -8117,9 +8121,9 @@ var require_agent = __commonJS({
         }
         return ret;
       }
-      const SYM_TYPE = Symbol("Inbound Request Type");
-      const SYM_RESP = Symbol("Inbound Request Response");
-      const SYM_CTX = Symbol("Inbound Request Context");
+      const SYM_TYPE = /* @__PURE__ */ Symbol("Inbound Request Type");
+      const SYM_RESP = /* @__PURE__ */ Symbol("Inbound Request Response");
+      const SYM_CTX = /* @__PURE__ */ Symbol("Inbound Request Context");
       class AgentInboundRequest {
         constructor(type, ctx) {
           this[SYM_TYPE] = type;
@@ -8167,12 +8171,12 @@ var require_agent = __commonJS({
       function onEnd() {
         this[SYM_ENDED] = true;
       }
-      const SYM_REQS = Symbol("Requests");
-      const SYM_MODE = Symbol("Agent Protocol Role");
-      const SYM_BUFFER = Symbol("Agent Protocol Buffer");
-      const SYM_MSGLEN = Symbol("Agent Protocol Current Message Length");
-      const SYM_CLOSED = Symbol("Agent Protocol Closed");
-      const SYM_ENDED = Symbol("Agent Protocol Ended");
+      const SYM_REQS = /* @__PURE__ */ Symbol("Requests");
+      const SYM_MODE = /* @__PURE__ */ Symbol("Agent Protocol Role");
+      const SYM_BUFFER = /* @__PURE__ */ Symbol("Agent Protocol Buffer");
+      const SYM_MSGLEN = /* @__PURE__ */ Symbol("Agent Protocol Current Message Length");
+      const SYM_CLOSED = /* @__PURE__ */ Symbol("Agent Protocol Closed");
+      const SYM_ENDED = /* @__PURE__ */ Symbol("Agent Protocol Ended");
       return class AgentProtocol extends Duplex {
         /*
             Notes:
@@ -8513,10 +8517,10 @@ var require_agent = __commonJS({
         }
       };
     })();
-    var SYM_AGENT = Symbol("Agent");
-    var SYM_AGENT_KEYS = Symbol("Agent Keys");
-    var SYM_AGENT_KEYS_IDX = Symbol("Agent Keys Index");
-    var SYM_AGENT_CBS = Symbol("Agent Init Callbacks");
+    var SYM_AGENT = /* @__PURE__ */ Symbol("Agent");
+    var SYM_AGENT_KEYS = /* @__PURE__ */ Symbol("Agent Keys");
+    var SYM_AGENT_KEYS_IDX = /* @__PURE__ */ Symbol("Agent Keys Index");
+    var SYM_AGENT_CBS = /* @__PURE__ */ Symbol("Agent Init Callbacks");
     var AgentContext = class {
       constructor(agent) {
         if (typeof agent === "string")
@@ -8610,9 +8614,9 @@ var require_agent = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/zlib.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/zlib.js
 var require_zlib = __commonJS({
-  "node_modules/ssh2/lib/protocol/zlib.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/zlib.js"(exports, module) {
     "use strict";
     var { kMaxLength } = __require("buffer");
     var {
@@ -8748,13 +8752,13 @@ var require_zlib = __commonJS({
         }
         if (buffers.push === void 0)
           return buffers;
-        const output = Buffer.allocUnsafe(nread);
+        const output2 = Buffer.allocUnsafe(nread);
         for (let i = 0, p = 0; i < buffers.length; ++i) {
           const buf = buffers[i];
-          output.set(buf, p);
+          output2.set(buf, p);
           p += buf.length;
         }
-        return output;
+        return output2;
       }
     };
     var ZlibPacketWriter = class {
@@ -8773,13 +8777,13 @@ var require_zlib = __commonJS({
       }
       finalize(payload, force) {
         if (this._protocol._kexinit === void 0 || force) {
-          const output = this._zlib.writeSync(payload, true);
-          const packet = this._protocol._cipher.allocPacket(output.totalLen);
-          if (output.push === void 0) {
-            packet.set(output, 5);
+          const output2 = this._zlib.writeSync(payload, true);
+          const packet = this._protocol._cipher.allocPacket(output2.totalLen);
+          if (output2.push === void 0) {
+            packet.set(output2, 5);
           } else {
-            for (let i = 0, p = 5; i < output.length; ++i) {
-              const chunk = output[i];
+            for (let i = 0, p = 5; i < output2.length; ++i) {
+              const chunk = output2[i];
               packet.set(chunk, p);
               p += chunk.length;
             }
@@ -8834,9 +8838,9 @@ var require_zlib = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/handlers.misc.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.misc.js
 var require_handlers_misc = __commonJS({
-  "node_modules/ssh2/lib/protocol/handlers.misc.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.misc.js"(exports, module) {
     "use strict";
     var {
       bufferSlice,
@@ -9741,9 +9745,9 @@ var require_handlers_misc = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/handlers.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.js
 var require_handlers = __commonJS({
-  "node_modules/ssh2/lib/protocol/handlers.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.js"(exports, module) {
     "use strict";
     var MESSAGE_HANDLERS = new Array(256);
     [
@@ -9760,9 +9764,9 @@ var require_handlers = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/kex.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/kex.js
 var require_kex = __commonJS({
-  "node_modules/ssh2/lib/protocol/kex.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/kex.js"(exports, module) {
     "use strict";
     var {
       createDiffieHellman,
@@ -10202,7 +10206,7 @@ var require_kex = __commonJS({
           const serverPublicHostKey = isServer ? this._hostKey.getPublicSSH() : this._hostKey;
           hashString(hash, serverPublicHostKey);
           if (this.type === "groupex") {
-            const params = this.getDHParams();
+            const params2 = this.getDHParams();
             const num = Buffer.allocUnsafe(4);
             writeUInt32BE(num, this._minBits, 0);
             hash.update(num);
@@ -10210,8 +10214,8 @@ var require_kex = __commonJS({
             hash.update(num);
             writeUInt32BE(num, this._maxBits, 0);
             hash.update(num);
-            hashString(hash, params.prime);
-            hashString(hash, params.generator);
+            hashString(hash, params2.prime);
+            hashString(hash, params2.generator);
           }
           hashString(hash, isServer ? pubKey : this.getPublicKey());
           const serverPublicKey = isServer ? this.getPublicKey() : pubKey;
@@ -11347,9 +11351,9 @@ var require_kex = __commonJS({
   }
 });
 
-// node_modules/ssh2/package.json
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/package.json
 var require_package = __commonJS({
-  "node_modules/ssh2/package.json"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/package.json"(exports, module) {
     module.exports = {
       name: "ssh2",
       version: "1.17.0",
@@ -11402,9 +11406,9 @@ var require_package = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/Protocol.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/Protocol.js
 var require_Protocol = __commonJS({
-  "node_modules/ssh2/lib/protocol/Protocol.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/Protocol.js"(exports, module) {
     "use strict";
     var { inspect } = __require("util");
     var { bindingAvailable, NullCipher, NullDecipher } = require_crypto();
@@ -12967,9 +12971,9 @@ var require_Protocol = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/protocol/node-fs-compat.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/node-fs-compat.js
 var require_node_fs_compat = __commonJS({
-  "node_modules/ssh2/lib/protocol/node-fs-compat.js"(exports) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/node-fs-compat.js"(exports) {
     "use strict";
     var assert = __require("assert");
     var { inspect } = __require("util");
@@ -13064,9 +13068,9 @@ ${suffix}`;
   }
 });
 
-// node_modules/ssh2/lib/protocol/SFTP.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/SFTP.js
 var require_SFTP = __commonJS({
-  "node_modules/ssh2/lib/protocol/SFTP.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/SFTP.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var fs4 = __require("fs");
@@ -14033,14 +14037,14 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, pathLen, p);
         buf.utf8Write(path3, p += 4, pathLen);
         this._requests[reqid] = {
-          cb: (err, names) => {
+          cb: (err, names2) => {
             if (typeof cb !== "function")
               return;
             if (err)
               return cb(err);
-            if (!names || !names.length)
+            if (!names2 || !names2.length)
               return cb(new Error("Response missing link info"));
-            cb(void 0, names[0].filename);
+            cb(void 0, names2[0].filename);
           }
         };
         const isBuffered = sendOrBuffer(this, buf);
@@ -14089,14 +14093,14 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, pathLen, p);
         buf.utf8Write(path3, p += 4, pathLen);
         this._requests[reqid] = {
-          cb: (err, names) => {
+          cb: (err, names2) => {
             if (typeof cb !== "function")
               return;
             if (err)
               return cb(err);
-            if (!names || !names.length)
+            if (!names2 || !names2.length)
               return cb(new Error("Response missing path info"));
-            cb(void 0, names[0].filename);
+            cb(void 0, names2[0].filename);
           }
         };
         const isBuffered = sendOrBuffer(this, buf);
@@ -14294,14 +14298,14 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, pathLen, p += 20);
         buf.utf8Write(path3, p += 4, pathLen);
         this._requests[reqid] = {
-          cb: (err, names) => {
+          cb: (err, names2) => {
             if (typeof cb !== "function")
               return;
             if (err)
               return cb(err);
-            if (!names || !names.length)
+            if (!names2 || !names2.length)
               return cb(new Error("Response missing expanded path"));
-            cb(void 0, names[0].filename);
+            cb(void 0, names2[0].filename);
           }
         };
         const isBuffered = sendOrBuffer(this, buf);
@@ -14393,14 +14397,14 @@ var require_SFTP = __commonJS({
         buf.utf8Write(username, p, usernameLen);
         p += usernameLen;
         this._requests[reqid] = {
-          cb: (err, names) => {
+          cb: (err, names2) => {
             if (typeof cb !== "function")
               return;
             if (err)
               return cb(err);
-            if (!names || !names.length)
+            if (!names2 || !names2.length)
               return cb(new Error("Response missing home directory"));
-            cb(void 0, names[0].filename);
+            cb(void 0, names2[0].filename);
           }
         };
         const isBuffered = sendOrBuffer(this, buf);
@@ -14541,20 +14545,20 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} DATA`
         );
       }
-      name(reqid, names) {
+      name(reqid, names2) {
         if (!this.server)
           throw new Error("Server-only method called in client mode");
-        if (!Array.isArray(names)) {
-          if (typeof names !== "object" || names === null)
+        if (!Array.isArray(names2)) {
+          if (typeof names2 !== "object" || names2 === null)
             throw new Error("names is not an object or array");
-          names = [names];
+          names2 = [names2];
         }
-        const count = names.length;
+        const count = names2.length;
         let namesLen = 0;
         let nameAttrs;
         const attrs = [];
         for (let i = 0; i < count; ++i) {
-          const name2 = names[i];
+          const name2 = names2[i];
           const filename = !name2 || !name2.filename || typeof name2.filename !== "string" ? "" : name2.filename;
           namesLen += 4 + Buffer.byteLength(filename);
           const longname = !name2 || !name2.longname || typeof name2.longname !== "string" ? "" : name2.longname;
@@ -14586,7 +14590,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, count, p);
         p += 4;
         for (let i = 0; i < count; ++i) {
-          const name2 = names[i];
+          const name2 = names2[i];
           {
             const filename = !name2 || !name2.filename || typeof name2.filename !== "string" ? "" : name2.filename;
             const len = Buffer.byteLength(filename);
@@ -15216,10 +15220,10 @@ var require_SFTP = __commonJS({
         if (version === void 0)
           return doFatalSFTPError(sftp, "Malformed VERSION packet");
         if (sftp._debug) {
-          const names = Object.keys(extensions);
-          if (names.length) {
+          const names2 = Object.keys(extensions);
+          if (names2.length) {
             sftp._debug(
-              `SFTP: Inbound: Received VERSION (v${version}, exts:${names})`
+              `SFTP: Inbound: Received VERSION (v${version}, exts:${names2})`
             );
           } else {
             sftp._debug(`SFTP: Inbound: Received VERSION (v${version})`);
@@ -15335,24 +15339,24 @@ var require_SFTP = __commonJS({
         }
         const count = bufferParser.readUInt32BE();
         if (count !== void 0) {
-          let names = [];
+          let names2 = [];
           for (let i = 0; i < count; ++i) {
             const filename = bufferParser.readString(true);
             const longname = bufferParser.readString(true);
             const attrs = readAttrs(sftp._biOpt);
             if (attrs === void 0) {
-              names = void 0;
+              names2 = void 0;
               break;
             }
-            names.push({ filename, longname, attrs });
+            names2.push({ filename, longname, attrs });
           }
-          if (names !== void 0) {
+          if (names2 !== void 0) {
             sftp._debug && sftp._debug(
-              `SFTP: Inbound: Received NAME (id:${reqID}, ${names.length})`
+              `SFTP: Inbound: Received NAME (id:${reqID}, ${names2.length})`
             );
             bufferParser.clear();
             if (req && typeof req.cb === "function")
-              req.cb(void 0, names);
+              req.cb(void 0, names2);
             return;
           }
         }
@@ -15499,10 +15503,10 @@ var require_SFTP = __commonJS({
         if (version === void 0)
           return doFatalSFTPError(sftp, "Malformed INIT packet");
         if (sftp._debug) {
-          const names = Object.keys(extensions);
-          if (names.length) {
+          const names2 = Object.keys(extensions);
+          if (names2.length) {
             sftp._debug(
-              `SFTP: Inbound: Received INIT (v${version}, exts:${names})`
+              `SFTP: Inbound: Received INIT (v${version}, exts:${names2})`
             );
           } else {
             sftp._debug(`SFTP: Inbound: Received INIT (v${version})`);
@@ -16118,9 +16122,9 @@ var require_SFTP = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/Channel.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/Channel.js
 var require_Channel = __commonJS({
-  "node_modules/ssh2/lib/Channel.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/Channel.js"(exports, module) {
     "use strict";
     var {
       Duplex: DuplexStream,
@@ -16354,9 +16358,9 @@ var require_Channel = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/utils.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/utils.js
 var require_utils2 = __commonJS({
-  "node_modules/ssh2/lib/utils.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/utils.js"(exports, module) {
     "use strict";
     var { SFTP } = require_SFTP();
     var MAX_CHANNEL = 2 ** 32 - 1;
@@ -16634,9 +16638,9 @@ var require_utils2 = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/client.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/client.js
 var require_client = __commonJS({
-  "node_modules/ssh2/lib/client.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/client.js"(exports, module) {
     "use strict";
     var {
       createHash: createHash6,
@@ -18443,9 +18447,9 @@ var require_client = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/http-agents.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/http-agents.js
 var require_http_agents = __commonJS({
-  "node_modules/ssh2/lib/http-agents.js"(exports) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/http-agents.js"(exports) {
     "use strict";
     var { Agent: HttpAgent } = __require("http");
     var { Agent: HttpsAgent } = __require("https");
@@ -18515,9 +18519,9 @@ var require_http_agents = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/server.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/server.js
 var require_server = __commonJS({
-  "node_modules/ssh2/lib/server.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/server.js"(exports, module) {
     "use strict";
     var { Server: netServer } = __require("net");
     var EventEmitter = __require("events");
@@ -19691,9 +19695,9 @@ var require_server = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/keygen.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/keygen.js
 var require_keygen = __commonJS({
-  "node_modules/ssh2/lib/keygen.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/keygen.js"(exports, module) {
     "use strict";
     var {
       createCipheriv: createCipheriv2,
@@ -20113,9 +20117,9 @@ var require_keygen = __commonJS({
   }
 });
 
-// node_modules/ssh2/lib/index.js
+// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/index.js
 var require_lib2 = __commonJS({
-  "node_modules/ssh2/lib/index.js"(exports, module) {
+  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/index.js"(exports, module) {
     "use strict";
     var {
       AgentProtocol,
@@ -20970,10 +20974,10 @@ function findServerRecord(store, id2) {
   return loadServers(store).find((item) => item.id === id2) || null;
 }
 function mustFindServer(hub, store, id2) {
-  const serverId = typeof id2 === "string" ? id2.trim() : "";
-  if (!serverId) throw hub.fail("input/invalid", "缺少服务器 id");
-  const record = findServerRecord(store, serverId);
-  if (!record) throw hub.fail("input/invalid", "服务器不存在：" + serverId, { id: serverId });
+  const serverId2 = typeof id2 === "string" ? id2.trim() : "";
+  if (!serverId2) throw hub.fail("input/invalid", "缺少服务器 id");
+  const record = findServerRecord(store, serverId2);
+  if (!record) throw hub.fail("input/invalid", "服务器不存在：" + serverId2, { id: serverId2 });
   return record;
 }
 function updateServerRecord(hub, store, id2, patchFn) {
@@ -21318,29 +21322,29 @@ function createServers(hub, services) {
   };
   const answerHostKey = (payload) => {
     const manager = ssh();
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (!serverId) throw hub.fail("input/invalid", "缺少 serverId");
-    const result = manager.answerHostKey(serverId, !!payload.accept, !!payload.remember);
-    return { state: result && result.state ? result.state : manager.getState(serverId) };
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
+    const result = manager.answerHostKey(serverId2, !!payload.accept, !!payload.remember);
+    return { state: result && result.state ? result.state : manager.getState(serverId2) };
   };
   const answerAuth = (payload) => {
     const manager = ssh();
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
     const requestId = payload && typeof payload.requestId === "string" ? payload.requestId.trim() : "";
-    if (!serverId) throw hub.fail("input/invalid", "缺少 serverId");
+    if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
     if (!requestId) throw hub.fail("input/invalid", "缺少 requestId");
     const responses = Array.isArray(payload.responses) ? payload.responses.map((item) => String(item ?? "")) : [];
-    manager.answerAuth(serverId, requestId, responses);
+    manager.answerAuth(serverId2, requestId, responses);
     return { ok: true };
   };
   const openTerminal = async (payload) => {
     const manager = ssh();
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (!serverId) throw hub.fail("input/invalid", "缺少 serverId");
-    if (!findServerRecord(store(), serverId)) {
-      throw hub.fail("input/invalid", "服务器不存在：" + serverId, { id: serverId });
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
+    if (!findServerRecord(store(), serverId2)) {
+      throw hub.fail("input/invalid", "服务器不存在：" + serverId2, { id: serverId2 });
     }
-    const handle = await manager.openShell(serverId, {
+    const handle = await manager.openShell(serverId2, {
       cols: payload.cols,
       rows: payload.rows,
       cwd: payload.cwd
@@ -21380,17 +21384,17 @@ function createServers(hub, services) {
   };
   const exec = async (payload) => {
     const manager = ssh();
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (!serverId) throw hub.fail("input/invalid", "缺少 serverId");
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
     const command = payload && typeof payload.command === "string" ? payload.command : "";
     if (!command.trim()) throw hub.fail("input/invalid", "命令不能为空");
-    return manager.exec(serverId, command);
+    return manager.exec(serverId2, command);
   };
   const home = async (payload) => {
     const manager = ssh();
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (!serverId) throw hub.fail("input/invalid", "缺少 serverId");
-    const value = typeof manager.getHome === "function" ? await manager.getHome(serverId) : null;
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
+    const value = typeof manager.getHome === "function" ? await manager.getHome(serverId2) : null;
     return { home: value || null };
   };
   const test = (payload) => {
@@ -21774,10 +21778,10 @@ function createSshManager(hub, services) {
     if (!value) throw hub.fail("internal", "凭据模块未就绪");
     return value;
   }
-  function serverRecord(serverId) {
-    if (!serverId) return null;
+  function serverRecord(serverId2) {
+    if (!serverId2) return null;
     try {
-      return findServerRecord(store(), serverId);
+      return findServerRecord(store(), serverId2);
     } catch {
       return null;
     }
@@ -21788,9 +21792,9 @@ function createSshManager(hub, services) {
       native: error && error.code ? String(error.code) : void 0
     });
   }
-  function createSession(serverId) {
+  function createSession(serverId2) {
     return {
-      serverId,
+      serverId: serverId2,
       status: "disconnected",
       since: Date.now(),
       error: null,
@@ -21824,11 +21828,11 @@ function createSshManager(hub, services) {
       pendingAuth: null
     };
   }
-  function ensureSession(serverId) {
-    let session = sessions.get(serverId);
+  function ensureSession(serverId2) {
+    let session = sessions.get(serverId2);
     if (!session) {
-      session = createSession(serverId);
-      sessions.set(serverId, session);
+      session = createSession(serverId2);
+      sessions.set(serverId2, session);
     }
     return session;
   }
@@ -21889,11 +21893,11 @@ function createSshManager(hub, services) {
     }
     if (changed) emitState(session);
   }
-  function getState(serverId) {
-    const session = sessions.get(serverId);
+  function getState(serverId2) {
+    const session = sessions.get(serverId2);
     if (session) return stateOf(session);
     const state = { status: "disconnected", since: Date.now() };
-    const record = serverRecord(serverId);
+    const record = serverRecord(serverId2);
     if (record) {
       if (record.hostFingerprint && record.hostFingerprint.sha256) {
         state.fingerprint = { algo: record.hostFingerprint.algo || "unknown", sha256: record.hostFingerprint.sha256 };
@@ -21911,8 +21915,8 @@ function createSshManager(hub, services) {
       records = [];
     }
     for (const record of records) out[record.id] = getState(record.id);
-    for (const serverId of sessions.keys()) {
-      if (!out[serverId]) out[serverId] = getState(serverId);
+    for (const serverId2 of sessions.keys()) {
+      if (!out[serverId2]) out[serverId2] = getState(serverId2);
     }
     return out;
   }
@@ -22010,11 +22014,11 @@ function createSshManager(hub, services) {
     hub.emit({ type: "hostkey", serverId: session.serverId, pending: null });
     return true;
   }
-  function answerHostKey(serverId, accept, remember) {
-    const session = sessions.get(serverId);
+  function answerHostKey(serverId2, accept, remember) {
+    const session = sessions.get(serverId2);
     const pending = session && session.pendingHostKey;
     if (!session || !pending) {
-      throw hub.fail("input/invalid", "当前没有等待确认的主机指纹", { serverId });
+      throw hub.fail("input/invalid", "当前没有等待确认的主机指纹", { serverId: serverId2 });
     }
     if (accept) {
       const fingerprint = { algo: pending.algo, sha256: pending.sha256, acceptedAt: Date.now() };
@@ -22022,7 +22026,7 @@ function createSshManager(hub, services) {
       session.fingerprint = { algo: fingerprint.algo, sha256: fingerprint.sha256 };
       if (remember) {
         try {
-          setHostFingerprint(store(), serverId, fingerprint);
+          setHostFingerprint(store(), serverId2, fingerprint);
         } catch (error) {
           hub.log("warn", "保存主机指纹失败：" + messageOf(error));
         }
@@ -22045,7 +22049,7 @@ function createSshManager(hub, services) {
       hub.log("warn", "hostVerifier 回调抛错：" + messageOf(error));
     }
     emitState(session);
-    hub.emit({ type: "hostkey", serverId, pending: null });
+    hub.emit({ type: "hostkey", serverId: serverId2, pending: null });
     hub.emit({
       type: "toast",
       level: accept ? "info" : "warn",
@@ -22152,11 +22156,11 @@ function createSshManager(hub, services) {
     }
     return true;
   }
-  function answerAuth(serverId, requestId, responses) {
-    const session = sessions.get(serverId);
+  function answerAuth(serverId2, requestId, responses) {
+    const session = sessions.get(serverId2);
     const pending = session && session.pendingAuth;
     if (!pending || pending.requestId !== requestId) {
-      throw hub.fail("input/invalid", "没有等待中的认证请求", { serverId, requestId });
+      throw hub.fail("input/invalid", "没有等待中的认证请求", { serverId: serverId2, requestId });
     }
     finishPendingAuth(session, Array.isArray(responses) ? responses.map((item) => String(item ?? "")) : []);
     return { ok: true };
@@ -22485,10 +22489,10 @@ function createSshManager(hub, services) {
       }
     );
   }
-  function connect(serverId) {
-    const record = mustFindServer(hub, store(), serverId);
-    const session = ensureSession(serverId);
-    if (session.connected || session.connecting) return getState(serverId);
+  function connect(serverId2) {
+    const record = mustFindServer(hub, store(), serverId2);
+    const session = ensureSession(serverId2);
+    if (session.connected || session.connecting) return getState(serverId2);
     clearRetry(session);
     session.generation += 1;
     const stale = session.client;
@@ -22516,11 +22520,11 @@ function createSshManager(hub, services) {
     session.lastError = null;
     session.hostKeyError = null;
     startConnect(session, record, false);
-    return getState(serverId);
+    return getState(serverId2);
   }
-  function disconnect(serverId) {
-    const session = sessions.get(serverId);
-    if (!session) return getState(serverId);
+  function disconnect(serverId2) {
+    const session = sessions.get(serverId2);
+    if (!session) return getState(serverId2);
     session.manualStop = true;
     session.generation += 1;
     clearRetry(session);
@@ -22547,10 +22551,10 @@ function createSshManager(hub, services) {
     setStatus(session, "disconnected", { error: null, attempt: 0, nextRetryAt: 0 });
     return stateOf(session);
   }
-  function reconnect(serverId) {
-    const record = mustFindServer(hub, store(), serverId);
-    disconnect(serverId);
-    const session = ensureSession(serverId);
+  function reconnect(serverId2) {
+    const record = mustFindServer(hub, store(), serverId2);
+    disconnect(serverId2);
+    const session = ensureSession(serverId2);
     session.manualStop = false;
     session.everConnected = false;
     session.retryCount = 0;
@@ -22559,11 +22563,11 @@ function createSshManager(hub, services) {
     session.lastError = null;
     session.hostKeyError = null;
     startConnect(session, record, false);
-    return getState(serverId);
+    return getState(serverId2);
   }
-  function stopRetry(serverId) {
-    const session = sessions.get(serverId);
-    if (!session) return getState(serverId);
+  function stopRetry(serverId2) {
+    const session = sessions.get(serverId2);
+    if (!session) return getState(serverId2);
     session.manualStop = true;
     session.generation += 1;
     clearRetry(session);
@@ -22575,24 +22579,24 @@ function createSshManager(hub, services) {
     hub.emit({ type: "toast", level: "info", message: "已停止自动重连" });
     return stateOf(session);
   }
-  async function requireReady(serverId) {
-    const session = sessions.get(serverId);
+  async function requireReady(serverId2) {
+    const session = sessions.get(serverId2);
     if (!session) {
-      throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId });
+      throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
     }
     if (session.connected && session.client) {
-      return { client: session.client, home: homeCache.get(serverId) || session.home || null };
+      return { client: session.client, home: homeCache.get(serverId2) || session.home || null };
     }
     if (session.readyPromise && (session.status === "connecting" || session.status === "authenticating")) {
       await session.readyPromise;
       if (session.connected && session.client) {
-        return { client: session.client, home: homeCache.get(serverId) || session.home || null };
+        return { client: session.client, home: homeCache.get(serverId2) || session.home || null };
       }
     }
     throw hub.fail(
       "ssh/not-connected",
       session.status === "retrying" ? "连接已断开，正在自动重连" : "服务器未连接，请先连接",
-      { serverId, status: session.status }
+      { serverId: serverId2, status: session.status }
     );
   }
   async function deriveHome(session) {
@@ -22622,11 +22626,11 @@ function createSshManager(hub, services) {
     }
     return null;
   }
-  async function getHome(serverId) {
-    const cached = homeCache.get(serverId);
+  async function getHome(serverId2) {
+    const cached = homeCache.get(serverId2);
     if (cached) return cached;
-    const ready = await requireReady(serverId);
-    const session = sessions.get(serverId);
+    const ready = await requireReady(serverId2);
+    const session = sessions.get(serverId2);
     if (ready.home) return ready.home;
     if (!session) return null;
     return deriveHome(session);
@@ -22686,14 +22690,14 @@ function createSshManager(hub, services) {
     session.sftpPending = pending;
     return pending;
   }
-  function withSftp(serverId, fn) {
+  function withSftp(serverId2, fn) {
     if (typeof fn !== "function") return Promise.reject(hub.fail("input/invalid", "withSftp 需要一个回调函数"));
-    const session = sessions.get(serverId);
+    const session = sessions.get(serverId2);
     if (!session) {
-      return Promise.reject(hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId }));
+      return Promise.reject(hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 }));
     }
     const run = async () => {
-      await requireReady(serverId);
+      await requireReady(serverId2);
       const raw = await ensureSftp(session);
       return fn(raw, session);
     };
@@ -22704,10 +22708,10 @@ function createSshManager(hub, services) {
     );
     return chained;
   }
-  async function acquireSftp(serverId) {
-    const session = sessions.get(serverId);
-    if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId });
-    await requireReady(serverId);
+  async function acquireSftp(serverId2) {
+    const session = sessions.get(serverId2);
+    if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
+    await requireReady(serverId2);
     const raw = await ensureSftp(session);
     session.sftpRefs += 1;
     let released = false;
@@ -22720,7 +22724,7 @@ function createSshManager(hub, services) {
       }
     };
   }
-  function execRaw(session, command, timeoutMs) {
+  function execRaw(session, command, timeoutMs, signal) {
     return new Promise((resolve3, reject) => {
       const client = session.client;
       if (!client || !session.connected) {
@@ -22736,21 +22740,35 @@ function createSshManager(hub, services) {
       let truncated = false;
       const timer = timeoutMs > 0 ? setTimeout(() => {
         if (settled) return;
-        settled = true;
         try {
           if (stream) stream.close();
         } catch {
         }
-        reject(hub.fail("ssh/timeout", "命令执行超时：" + String(command).slice(0, 80), { serverId: session.serverId }));
+        finish(hub.fail("ssh/timeout", "命令执行超时：" + String(command).slice(0, 80), { serverId: session.serverId }));
       }, timeoutMs) : null;
       if (timer && timer.unref) timer.unref();
       const finish = (error, value) => {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", abort);
         if (error) reject(error);
         else resolve3(value);
       };
+      const abort = () => {
+        try {
+          if (stream) stream.close();
+        } catch {
+        }
+        finish(hub.fail("ssh/aborted", "命令已取消；远端进程可能仍在运行", { serverId: session.serverId }));
+      };
+      if (signal) {
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      }
       const collect = (list, chunk, room) => {
         if (!Buffer.isBuffer(chunk)) chunk = Buffer.from(String(chunk));
         if (room.used >= MAX_EXEC_OUTPUT) {
@@ -22784,12 +22802,16 @@ function createSshManager(hub, services) {
             finish(mapClientError(session, error));
             return;
           }
+          if (settled) {
+            channel.close();
+            return;
+          }
           stream = channel;
           channel.on("data", (chunk) => collect(out, chunk, outRoom));
           if (channel.stderr) channel.stderr.on("data", (chunk) => collect(err, chunk, errRoom));
-          channel.on("close", (code, signal) => {
+          channel.on("close", (code, signal2) => {
             finish(null, {
-              code: typeof code === "number" ? code : signal ? -1 : 0,
+              code: typeof code === "number" ? code : signal2 ? -1 : 0,
               stdout: Buffer.concat(out).toString("utf8"),
               stderr: Buffer.concat(err).toString("utf8"),
               truncated
@@ -22802,11 +22824,12 @@ function createSshManager(hub, services) {
       }
     });
   }
-  async function exec(serverId, command) {
-    await requireReady(serverId);
-    const session = sessions.get(serverId);
-    if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId });
-    return execRaw(session, command, EXEC_TIMEOUT);
+  async function exec(serverId2, command, signal) {
+    if (signal?.aborted) throw hub.fail("ssh/aborted", "命令已取消", { serverId: serverId2 });
+    await requireReady(serverId2);
+    const session = sessions.get(serverId2);
+    if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
+    return execRaw(session, command, EXEC_TIMEOUT, signal);
   }
   function finishTerminal(session, term, code) {
     if (term.closed) return;
@@ -22936,11 +22959,11 @@ function createSshManager(hub, services) {
       message: opened > 0 ? "连接已恢复（" + opened + " 个终端已重开）" : "连接已恢复，但终端重开失败"
     });
   }
-  async function openShell(serverId, options) {
+  async function openShell(serverId2, options) {
     const opts = options && typeof options === "object" ? options : {};
-    const ready = await requireReady(serverId);
-    const session = sessions.get(serverId);
-    if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId });
+    const ready = await requireReady(serverId2);
+    const session = sessions.get(serverId2);
+    if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
     const cols = clampInt(opts.cols, 20, 400, 100);
     const rows = clampInt(opts.rows, 5, 200, 28);
     const home = ready.home || session.home || null;
@@ -22951,7 +22974,7 @@ function createSshManager(hub, services) {
     const id2 = hub.newId("term");
     const term = {
       id: id2,
-      serverId,
+      serverId: serverId2,
       stream: null,
       cols,
       rows,
@@ -22962,7 +22985,7 @@ function createSshManager(hub, services) {
       exitCode: null
     };
     session.terminals.set(id2, term);
-    terminalIndex.set(id2, { serverId, term });
+    terminalIndex.set(id2, { serverId: serverId2, term });
     attachTerminalStream(session, term, stream);
     if (cwd) {
       try {
@@ -23343,8 +23366,8 @@ function destroyNodeStream(stream) {
   } catch {
   }
 }
-function abortServerStreams(serverId, reason) {
-  const contexts = STREAM_CONTEXTS.get(serverId);
+function abortServerStreams(serverId2, reason) {
+  const contexts = STREAM_CONTEXTS.get(serverId2);
   if (!contexts || contexts.size === 0) return 0;
   let aborted = 0;
   for (const context of Array.from(contexts)) {
@@ -23360,26 +23383,26 @@ function installStateHook(services) {
   const ssh = services && services.ssh;
   if (!ssh || typeof ssh.onStateChange !== "function") return;
   try {
-    ssh.onStateChange((serverId, state) => {
+    ssh.onStateChange((serverId2, state) => {
       const status = String(state && state.status || (typeof state === "string" ? state : "") || "");
       if (!DISCONNECTED_STATUSES.has(status)) return;
       const reason = status === "retrying" ? "SSH 连接已断开，正在自动重连" : "SSH 连接已断开";
-      const aborted = abortServerStreams(serverId, reason);
+      const aborted = abortServerStreams(serverId2, reason);
       if (aborted > 0 && HUB) {
-        HUB.log("warn", "连接断开，已中止 " + aborted + " 条进行中的传输流（" + serverId + "）");
+        HUB.log("warn", "连接断开，已中止 " + aborted + " 条进行中的传输流（" + serverId2 + "）");
       }
     });
     stateHookInstalled = true;
   } catch {
   }
 }
-function createAbortContext(serverId) {
+function createAbortContext(serverId2) {
   const streams = /* @__PURE__ */ new Set();
   const handlers = /* @__PURE__ */ new Set();
   let aborted = false;
   let reason = "";
   const context = {
-    serverId,
+    serverId: serverId2,
     get aborted() {
       return aborted;
     },
@@ -23435,33 +23458,33 @@ function createAbortContext(serverId) {
     dispose() {
       handlers.clear();
       streams.clear();
-      const set = STREAM_CONTEXTS.get(serverId);
+      const set = STREAM_CONTEXTS.get(serverId2);
       if (!set) return;
       set.delete(context);
-      if (set.size === 0) STREAM_CONTEXTS.delete(serverId);
+      if (set.size === 0) STREAM_CONTEXTS.delete(serverId2);
     }
   };
-  const existing = STREAM_CONTEXTS.get(serverId);
+  const existing = STREAM_CONTEXTS.get(serverId2);
   if (existing) existing.add(context);
-  else STREAM_CONTEXTS.set(serverId, /* @__PURE__ */ new Set([context]));
+  else STREAM_CONTEXTS.set(serverId2, /* @__PURE__ */ new Set([context]));
   return context;
 }
-function streamContextCount(serverId) {
-  if (serverId === void 0) {
+function streamContextCount(serverId2) {
+  if (serverId2 === void 0) {
     let total = 0;
     for (const set2 of STREAM_CONTEXTS.values()) total += set2.size;
     return total;
   }
-  const set = STREAM_CONTEXTS.get(serverId);
+  const set = STREAM_CONTEXTS.get(serverId2);
   return set ? set.size : 0;
 }
-async function withStreamSftp(services, serverId, fn, pathHint) {
+async function withStreamSftp(services, serverId2, fn, pathHint) {
   const ssh = sshTransport(services);
   installStateHook(services);
-  const context = createAbortContext(serverId);
+  const context = createAbortContext(serverId2);
   try {
     if (typeof ssh.acquireSftp === "function") {
-      const lease = await ssh.acquireSftp(serverId);
+      const lease = await ssh.acquireSftp(serverId2);
       const raw = lease && lease.sftp ? lease.sftp : lease;
       const release = lease && typeof lease.release === "function" ? lease.release.bind(lease) : null;
       if (!raw) throw fail("ssh/not-connected", "SSH 服务尚未就绪，请先连接服务器");
@@ -23476,7 +23499,7 @@ async function withStreamSftp(services, serverId, fn, pathHint) {
         }
       }
     }
-    return await ssh.withSftp(serverId, (raw) => fn(wrapSftp(raw), context));
+    return await ssh.withSftp(serverId2, (raw) => fn(wrapSftp(raw), context));
   } catch (error) {
     throw mapFsError(error, pathHint);
   } finally {
@@ -23501,8 +23524,8 @@ function install6(hub, services) {
   installStateHook(services);
   if (typeof hub.onDispose === "function") {
     hub.onDispose(() => {
-      for (const serverId of Array.from(STREAM_CONTEXTS.keys())) {
-        abortServerStreams(serverId, "宿主正在退出");
+      for (const serverId2 of Array.from(STREAM_CONTEXTS.keys())) {
+        abortServerStreams(serverId2, "宿主正在退出");
       }
       stateHookInstalled = false;
       HUB = null;
@@ -23535,11 +23558,11 @@ function sshService(services) {
   return ssh;
 }
 function requireServerId2(payload) {
-  const serverId = payload && payload.serverId;
-  if (typeof serverId !== "string" || !serverId.trim()) {
+  const serverId2 = payload && payload.serverId;
+  if (typeof serverId2 !== "string" || !serverId2.trim()) {
     throw fail("input/invalid", "缺少 serverId");
   }
-  return serverId;
+  return serverId2;
 }
 function requireString(payload, field) {
   const value = payload && payload[field];
@@ -23580,10 +23603,10 @@ function requireMode(payload) {
   }
   return mode;
 }
-async function runSftp(services, serverId, pathHint, fn, marks) {
+async function runSftp(services, serverId2, pathHint, fn, marks) {
   const ssh = sshService(services);
   try {
-    return await ssh.withSftp(serverId, (raw) => {
+    return await ssh.withSftp(serverId2, (raw) => {
       if (marks) marks.sessionAt = Date.now();
       return fn(wrapSftp(raw));
     });
@@ -23621,11 +23644,11 @@ function createLimiter(max) {
     pump();
   });
 }
-async function resolveHome(services, serverId) {
+async function resolveHome(services, serverId2) {
   const ssh = sshService(services);
   try {
     if (typeof ssh.getHome === "function") {
-      const home = await ssh.getHome(serverId);
+      const home = await ssh.getHome(serverId2);
       if (home) return normalizeRemote(String(home)) || "/";
     }
   } catch (error) {
@@ -23633,14 +23656,14 @@ async function resolveHome(services, serverId) {
     if (mapped.code.startsWith("ssh/")) throw mapped;
   }
   try {
-    const ready = await ssh.requireReady(serverId);
+    const ready = await ssh.requireReady(serverId2);
     const home = ready && ready.home ? String(ready.home) : "";
     if (home) return normalizeRemote(home) || "/";
   } catch (error) {
     const mapped = mapFsError(error);
     if (mapped.code.startsWith("ssh/")) throw mapped;
   }
-  return runSftp(services, serverId, ".", async (sftp) => {
+  return runSftp(services, serverId2, ".", async (sftp) => {
     const resolved = await sftp.realpath(".");
     return normalizeRemote(String(resolved || "/")) || "/";
   });
@@ -23848,20 +23871,20 @@ function protectedReason(path3, home) {
 }
 function install7(hub, services) {
   hub.rpc("files.home", async (payload) => {
-    const serverId = requireServerId2(payload);
-    const home = await resolveHome(services, serverId);
+    const serverId2 = requireServerId2(payload);
+    const home = await resolveHome(services, serverId2);
     return { home };
   });
   hub.rpc("files.list", async (payload) => {
     const started = Date.now();
     const marks = {};
-    const serverId = requireServerId2(payload);
-    const home = await resolveHome(services, serverId);
+    const serverId2 = requireServerId2(payload);
+    const home = await resolveHome(services, serverId2);
     const requested = typeof payload.path === "string" && payload.path.trim() ? payload.path : home;
     const path3 = normalizeRemote(requested);
     const result = await runSftp(
       services,
-      serverId,
+      serverId2,
       path3,
       async (sftp) => {
         const [stats, list] = await Promise.all([sftp.stat(path3), sftp.list(path3)]);
@@ -23891,9 +23914,9 @@ function install7(hub, services) {
     return result;
   });
   hub.rpc("files.stat", async (payload) => {
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const path3 = normalizeRemote(requireString(payload, "path"));
-    return runSftp(services, serverId, path3, async (sftp) => {
+    return runSftp(services, serverId2, path3, async (sftp) => {
       const stats = await sftp.lstat(path3);
       const entry = buildEntry(baseNameRemote(path3), path3, stats);
       if (entry.type === "link") await fillLinkTargets(sftp, [entry]);
@@ -23903,13 +23926,13 @@ function install7(hub, services) {
   hub.rpc("files.mkdir", async (payload) => {
     const started = Date.now();
     const marks = {};
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const dir = normalizeRemote(requireString(payload, "dir"));
     const name2 = validateName(requireString(payload, "name"));
     const path3 = joinRemote(dir, name2);
     await runSftp(
       services,
-      serverId,
+      serverId2,
       path3,
       async (sftp) => {
         try {
@@ -23934,12 +23957,12 @@ function install7(hub, services) {
   });
   hub.rpc("files.rename", async (payload) => {
     const started = Date.now();
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const from = normalizeRemote(requireString(payload, "from"));
     const name2 = validateName(requireString(payload, "name"));
     const target = joinRemote(parentRemote(from), name2);
     if (target === from) return { path: from };
-    await runSftp(services, serverId, from, async (sftp) => {
+    await runSftp(services, serverId2, from, async (sftp) => {
       let existing = null;
       try {
         existing = await sftp.stat(target);
@@ -23956,12 +23979,12 @@ function install7(hub, services) {
   });
   hub.rpc("files.move", async (payload) => {
     const started = Date.now();
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const paths = requireStringArray(payload, "paths");
     const toDir = normalizeRemote(requireString(payload, "toDir"));
     const moved = [];
     const failed = [];
-    await runSftp(services, serverId, toDir, async (sftp) => {
+    await runSftp(services, serverId2, toDir, async (sftp) => {
       const run = createLimiter(1);
       const results = await Promise.all(
         paths.map(
@@ -23999,9 +24022,9 @@ function install7(hub, services) {
   hub.rpc("files.remove", async (payload) => {
     const started = Date.now();
     const marks = {};
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const paths = requireStringArray(payload, "paths");
-    const home = await resolveHome(services, serverId);
+    const home = await resolveHome(services, serverId2);
     const removed = [];
     const failed = [];
     const safe = [];
@@ -24017,7 +24040,7 @@ function install7(hub, services) {
     if (safe.length) {
       await runSftp(
         services,
-        serverId,
+        serverId2,
         safe[0],
         async (sftp) => {
           const run = createLimiter(REMOVE_CONCURRENCY);
@@ -24059,12 +24082,12 @@ function install7(hub, services) {
   });
   hub.rpc("files.chmod", async (payload) => {
     const started = Date.now();
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const paths = requireStringArray(payload, "paths");
     const mode = requireMode(payload);
     const changed = [];
     const failed = [];
-    await runSftp(services, serverId, paths[0], async (sftp) => {
+    await runSftp(services, serverId2, paths[0], async (sftp) => {
       const run = createLimiter(REMOVE_CONCURRENCY);
       const results = await Promise.all(
         paths.map(
@@ -24095,21 +24118,21 @@ function install7(hub, services) {
     return { changed, failed };
   });
   hub.rpc("files.search", async (payload) => {
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const query = requireString(payload, "query").trim();
     const started = Date.now();
     let baseDir;
     if (typeof payload.dir === "string" && payload.dir.trim()) {
       baseDir = normalizeRemote(payload.dir);
     } else {
-      baseDir = await resolveHome(services, serverId);
+      baseDir = await resolveHome(services, serverId2);
     }
     const needle = query.toLowerCase();
     const results = [];
     let scanned = 0;
     let truncated = false;
     let maxDepthHit = false;
-    await runSftp(services, serverId, baseDir, async (sftp) => {
+    await runSftp(services, serverId2, baseDir, async (sftp) => {
       const rootStats = await sftp.stat(baseDir);
       if (!statsIsDir(rootStats)) {
         throw fail("fs/forbidden", "搜索起点不是目录：" + baseDir, { path: baseDir });
@@ -24171,10 +24194,10 @@ function install7(hub, services) {
     return { results, truncated, scanned, maxDepthHit, elapsed };
   });
   hub.rpc("files.readText", async (payload) => {
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const path3 = normalizeRemote(requireString(payload, "path"));
     const maxBytes = Number.isFinite(Number(payload.maxBytes)) && Number(payload.maxBytes) > 0 ? Math.min(Number(payload.maxBytes), MAX_TEXT_BYTES) : MAX_TEXT_BYTES;
-    return runSftp(services, serverId, path3, async (sftp) => {
+    return runSftp(services, serverId2, path3, async (sftp) => {
       let stats;
       try {
         stats = await sftp.stat(path3);
@@ -24210,7 +24233,7 @@ function install7(hub, services) {
     });
   });
   hub.rpc("files.writeText", async (payload) => {
-    const serverId = requireServerId2(payload);
+    const serverId2 = requireServerId2(payload);
     const path3 = normalizeRemote(requireString(payload, "path"));
     const content = typeof payload.content === "string" ? payload.content : null;
     if (content === null) throw fail("input/invalid", "缺少 content（字符串）");
@@ -24220,7 +24243,7 @@ function install7(hub, services) {
     if (buffer.length > MAX_TEXT_BYTES) {
       throw fail("fs/too-large", "内容超过 5MB，无法在线保存", { path: path3, size: buffer.length, maxBytes: MAX_TEXT_BYTES });
     }
-    return runSftp(services, serverId, path3, async (sftp) => {
+    return runSftp(services, serverId2, path3, async (sftp) => {
       let existing = null;
       try {
         existing = await sftp.lstat(path3);
@@ -25365,7 +25388,7 @@ function install9(hub, services) {
   throttleProgress = createThrottle(PROGRESS_INTERVAL_MS);
   loadHistory();
   hub.rpc("transfer.beginUpload", async (payload) => {
-    const serverId = requireText(payload && payload.serverId, "缺少 serverId");
+    const serverId2 = requireText(payload && payload.serverId, "缺少 serverId");
     const destDir = requireAbsoluteRemotePath(payload && payload.destDir || "");
     const entries = Array.isArray(payload && payload.entries) ? payload.entries : [];
     if (entries.length === 0) throw fail("input/invalid", "没有要上传的文件");
@@ -25382,7 +25405,7 @@ function install9(hub, services) {
     const conflicts = [];
     await withStreamSftp(
       services,
-      serverId,
+      serverId2,
       async (sftp) => {
         let dirStats = null;
         try {
@@ -25428,7 +25451,7 @@ function install9(hub, services) {
     const transfer = createTransfer({
       id: hub.newId("upl"),
       kind: "upload",
-      serverId,
+      serverId: serverId2,
       items: planned.map((entry, index) => ({
         index,
         name: entry.name,
@@ -25460,7 +25483,7 @@ function install9(hub, services) {
     };
   });
   hub.rpc("transfer.beginDownload", async (payload) => {
-    const serverId = requireText(payload && payload.serverId, "缺少 serverId");
+    const serverId2 = requireText(payload && payload.serverId, "缺少 serverId");
     const rawPaths = Array.isArray(payload && payload.paths) ? payload.paths : [];
     if (rawPaths.length === 0) throw fail("input/invalid", "请选择要下载的文件或目录");
     const paths = rawPaths.map((entry) => requireAbsoluteRemotePath(String(entry || "")));
@@ -25468,7 +25491,7 @@ function install9(hub, services) {
     const collected = [];
     await withStreamSftp(
       services,
-      serverId,
+      serverId2,
       async (sftp) => {
         for (const remotePath of paths) {
           let stats = null;
@@ -25502,7 +25525,7 @@ function install9(hub, services) {
     const transfer = createTransfer({
       id: hub.newId("dl"),
       kind: "download",
-      serverId,
+      serverId: serverId2,
       items: collected.map((entry, index) => ({
         index,
         name: entry.name,
@@ -25778,8 +25801,8 @@ function mediaType(remotePath) {
   const ext = name2.slice(dot + 1).toLowerCase();
   return MIME_BY_EXT.get(ext) || "application/octet-stream";
 }
-function cacheKey(serverId, remotePath) {
-  return createHash4("sha256").update(serverId + "\0" + remotePath).digest("hex").slice(0, 40);
+function cacheKey(serverId2, remotePath) {
+  return createHash4("sha256").update(serverId2 + "\0" + remotePath).digest("hex").slice(0, 40);
 }
 function cacheFiles(hub, key) {
   const dir = hub.cacheDir;
@@ -25941,16 +25964,16 @@ async function downloadToCache(sftp, remotePath, files, info) {
 }
 async function pruneCache(hub) {
   const dir = hub.cacheDir;
-  let names;
+  let names2;
   try {
-    names = await fsp.readdir(dir);
+    names2 = await fsp.readdir(dir);
   } catch {
     return;
   }
   const now = Date.now();
   const entries = /* @__PURE__ */ new Map();
   const junk = [];
-  for (const name2 of names) {
+  for (const name2 of names2) {
     const full = path2.join(dir, name2);
     let stats;
     try {
@@ -26025,8 +26048,8 @@ function schedulePrune() {
   void pruneCache(HUB3).catch(() => {
   });
 }
-async function serveMedia(req, res, url, serverId, remotePath) {
-  const key = cacheKey(serverId, remotePath);
+async function serveMedia(req, res, url, serverId2, remotePath) {
+  const key = cacheKey(serverId2, remotePath);
   const files = cacheFiles(HUB3, key);
   const contentType = mediaType(remotePath);
   const inline = url.searchParams.get("inline") === "1" || url.searchParams.get("inline") === "true";
@@ -26051,7 +26074,7 @@ async function serveMedia(req, res, url, serverId, remotePath) {
   }
   await withStreamSftp(
     SERVICES2,
-    serverId,
+    serverId2,
     async (sftp, context) => {
       const stats = await sftp.stat(remotePath);
       if (stats && typeof stats.isDirectory === "function" && stats.isDirectory()) {
@@ -26078,7 +26101,7 @@ async function serveMedia(req, res, url, serverId, remotePath) {
         }
       }
       if (!isHead && size <= CACHE_FULL_MAX) {
-        await downloadToCache(sftp, remotePath, files, { serverId, size, mtimeMs, rev });
+        await downloadToCache(sftp, remotePath, files, { serverId: serverId2, size, mtimeMs, rev });
         await serveFromCache(req, res, files.bin, { key, remotePath, size, mtimeMs, rev, contentType, inline });
         return;
       }
@@ -26145,12 +26168,12 @@ async function handleMedia(req, res) {
   }
   const url = parseUrl(req);
   try {
-    const serverId = String(url.searchParams.get("server") || "").trim();
-    if (!serverId) throw fail("input/invalid", "缺少 server 参数");
+    const serverId2 = String(url.searchParams.get("server") || "").trim();
+    if (!serverId2) throw fail("input/invalid", "缺少 server 参数");
     const rawPath = url.searchParams.get("path");
     if (!rawPath) throw fail("input/invalid", "缺少 path 参数");
     const remotePath = requireAbsoluteRemotePath(rawPath);
-    await serveMedia(req, res, url, serverId, remotePath);
+    await serveMedia(req, res, url, serverId2, remotePath);
   } catch (error) {
     const failure = toFailure(error);
     if (res.headersSent || res.writableEnded) {
@@ -26516,7 +26539,7 @@ function parseUptime(text) {
   const seconds = Number(raw.split(/\s+/)[0]);
   return Number.isFinite(seconds) ? Math.round(seconds) : null;
 }
-function parseStats(stdout, serverId) {
+function parseStats(stdout, serverId2) {
   const sections = splitSections(stdout);
   const unameLines = (sections["@@uname"] || []).map((line) => line.trim()).filter(Boolean);
   const os = {
@@ -26525,7 +26548,7 @@ function parseStats(stdout, serverId) {
     hostname: unameLines[2] || null
   };
   return {
-    serverId: serverId || null,
+    serverId: serverId2 || null,
     sampledAt: Date.now(),
     os,
     uptimeSec: parseUptime((sections["@@uptime"] || []).join("\n")),
@@ -26542,12 +26565,12 @@ function createSystem(hub, services) {
     return value;
   };
   const stats = async (payload) => {
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (!serverId) throw hub.fail("input/invalid", "缺少 serverId");
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
     const fresh = payload && payload.fresh === true;
-    const hit = cache2.get(serverId);
+    const hit = cache2.get(serverId2);
     if (!fresh && hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
-    const result = await ssh().exec(serverId, PROBE);
+    const result = await ssh().exec(serverId2, PROBE);
     const stdout = result && typeof result.stdout === "string" ? result.stdout : "";
     if (!stdout.trim()) {
       throw hub.fail("ssh/exec-failed", "远端没有返回系统信息", {
@@ -26555,13 +26578,13 @@ function createSystem(hub, services) {
         stderr: result && result.stderr ? String(result.stderr).trim().slice(0, 500) : ""
       });
     }
-    const value = parseStats(stdout, serverId);
-    cache2.set(serverId, { at: Date.now(), value });
+    const value = parseStats(stdout, serverId2);
+    cache2.set(serverId2, { at: Date.now(), value });
     return value;
   };
   const drop = (payload) => {
-    const serverId = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (serverId) cache2.delete(serverId);
+    const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+    if (serverId2) cache2.delete(serverId2);
     else cache2.clear();
     return { ok: true };
   };
@@ -26572,6 +26595,64 @@ function install12(hub, services) {
   services.system = system;
   hub.rpc("system.stats", (payload) => system.stats(payload || {}));
   hub.rpc("system.drop", (payload) => system.drop(payload || {}));
+}
+
+// lib/ai-tools.js
+var names = /* @__PURE__ */ new Set(["ssh_connect", "ssh_exec"]);
+var output = {
+  schema: { type: "object", additionalProperties: true },
+  render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
+};
+var serverId = { type: "string", description: "ID from ssh_list_servers." };
+var params = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+function registerAiTools(ctx, hub) {
+  const definitions = [
+    {
+      name: "ssh_list_servers",
+      description: "List saved remote SSH servers and connection status, without credentials.",
+      parameters: params({}),
+      output,
+      async execute() {
+        return { servers: loadServers(hub.services.store).map((record) => ({ ...buildServerView(record), state: hub.services.ssh.getState(record.id) })) };
+      }
+    },
+    {
+      name: "ssh_connect",
+      description: "Start or reuse a persistent SSH connection to a saved server. Returns immediately; first-time host key verification or interactive authentication must be completed by the user in the SSH workspace. Check status with ssh_list_servers.",
+      parameters: params({ serverId }, ["serverId"]),
+      output,
+      async execute(args) {
+        return { serverId: args.serverId, state: hub.services.ssh.connect(args.serverId) };
+      }
+    },
+    {
+      name: "ssh_exec",
+      description: "Execute a command on an already connected server and return stdout, stderr and exit code. Commands run outside the local sandbox; each runs in a new shell on the persistent connection, so shell state does not persist. Maximum 120 seconds and 4 MiB per output stream. Cancellation closes the channel but may not stop the remote process.",
+      parameters: params({ serverId, command: { type: "string", description: "Remote shell command to execute." } }, ["serverId", "command"]),
+      output,
+      timeoutMs: 125e3,
+      async execute(args, exec) {
+        if (typeof args.command !== "string" || !args.command.trim()) throw new Error("command must not be empty");
+        if (hub.services.ssh.getState(args.serverId).status !== "connected") throw new Error("Server is not connected; check ssh_list_servers and finish any host key or authentication prompt in the SSH workspace.");
+        return hub.services.ssh.exec(args.serverId, args.command, exec.signal);
+      }
+    }
+  ];
+  const disposers = [];
+  try {
+    for (const definition of definitions) disposers.push(ctx.tools.register(definition));
+    disposers.push(ctx.on("tools/pre-execute", async (exec, next) => {
+      const decision = await next();
+      if (decision.kind !== "allow" || !names.has(exec.name)) return decision;
+      return { kind: "ask", reason: exec.name === "ssh_exec" ? "Remote SSH command execution is not confined by the local sandbox." : "Connect to a remote SSH server." };
+    }));
+  } catch (error) {
+    for (const dispose of disposers.reverse()) dispose();
+    throw error;
+  }
+  return () => {
+    for (const dispose of disposers.reverse()) dispose();
+  };
 }
 
 // index.js
@@ -26647,6 +26728,12 @@ function apply(ctx, config) {
           } catch (error) {
             hub.log("模块 " + moduleName + " 装配失败：" + (error && error.stack || error));
           }
+        }
+        if (!disposed2 && services.ssh && services.store) {
+          const disposeTools = host.inject(["tools"], (scope) => {
+            scope.effect(() => registerAiTools(scope, hub), "dsh-remote-ssh: AI tools");
+          });
+          if (typeof disposeTools === "function") hub.onDispose(disposeTools);
         }
         if (!disposed2) hub.log("启动完成，数据目录 " + hub.dataDir);
       };

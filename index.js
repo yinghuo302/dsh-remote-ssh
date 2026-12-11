@@ -23,6 +23,7 @@ import * as modTransfers from './lib/transfers.js'
 import * as modMedia from './lib/media.js'
 import * as modPopout from './lib/popout.js'
 import * as modSystem from './lib/system.js'
+import { registerAiTools } from './lib/ai-tools.js'
 
 export const name = 'dsh-remote-ssh'
 export const inject = ['webServer']
@@ -108,6 +109,12 @@ export function apply(ctx, config) {
           } catch (error) {
             hub.log('模块 ' + moduleName + ' 装配失败：' + ((error && error.stack) || error))
           }
+        }
+        if (!disposed && services.ssh && services.store) {
+          const disposeTools = host.inject(['tools'], (scope) => {
+            scope.effect(() => registerAiTools(scope, hub), 'dsh-remote-ssh: AI tools')
+          })
+          if (typeof disposeTools === 'function') hub.onDispose(disposeTools)
         }
         if (!disposed) hub.log('启动完成，数据目录 ' + hub.dataDir)
       }
