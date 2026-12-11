@@ -74,13 +74,12 @@ export function TransfersDock(props) {
   const notify = useCallback((level, message) => emitToast(toastRef.current, level, message), [])
 
   const [map, setMap] = useState({})
-  const [expanded, setExpanded] = useState(false)
+  const expanded = !!settings.expanded
   const [tab, setTab] = useState('active')
   const [openItems, setOpenItems] = useState({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState({})
-  const [streamStatus, setStreamStatus] = useState('connecting')
 
   const pendingRef = useRef(new Map())
   const timerRef = useRef(null)
@@ -142,7 +141,6 @@ export function TransfersDock(props) {
         if (event.type === 'hello') loadList({ silent: true })
       },
       onStatus: (status) => {
-        setStreamStatus(status)
         if (status === 'open') loadList({ silent: true })
       }
     })
@@ -158,6 +156,9 @@ export function TransfersDock(props) {
 
   const all = useMemo(() => Object.keys(map).map((id) => map[id]).filter(Boolean), [map])
   const running = useMemo(() => all.filter((transfer) => transfer.status === 'running'), [all])
+  const onRunningRef = useRef(settings.onRunningChange)
+  onRunningRef.current = settings.onRunningChange
+  useEffect(() => { onRunningRef.current?.(running.length) }, [running.length])
   const recent = useMemo(() => {
     const now = Date.now()
     return all.filter(
@@ -166,29 +167,6 @@ export function TransfersDock(props) {
   }, [all])
   const history = useMemo(() => sortTransfers(all, 'history'), [all])
   const activeList = useMemo(() => sortTransfers(running.concat(recent), 'active'), [running, recent])
-
-  const aggregate = useMemo(() => {
-    let bytes = 0
-    let totalBytes = 0
-    let speed = 0
-    let completed = 0
-    let total = 0
-    for (const transfer of running) {
-      bytes += Number(transfer.bytes) || 0
-      totalBytes += Number(transfer.totalBytes) || 0
-      speed += Number(transfer.speedBps) || 0
-      completed += Number(transfer.completed) || 0
-      total += Number(transfer.total) || 0
-    }
-    return {
-      bytes,
-      totalBytes,
-      speed,
-      completed,
-      total,
-      percent: total ? Math.min(100, ((completed / total) * 100)) : 0
-    }
-  }, [running])
 
   const setTransferBusy = (id, value) => setBusy((prev) => ({ ...prev, [id]: value }))
 
@@ -253,6 +231,9 @@ export function TransfersDock(props) {
     const failedItems = items.filter((item) => item.status === 'failed')
     const opened = !!openItems[transfer.id]
     const isBusy = !!busy[transfer.id]
+    const server = (settings.servers || []).find(item => item.id === transfer.serverId)
+    const serverLabel = server ? (server.name || server.host || server.id) + (server.host && server.name !== server.host ? ' · ' + server.host : '') : transfer.serverId || '未知服务器'
+    const serverTitle = serverLabel + (transfer.serverId ? ' (' + transfer.serverId + ')' : '')
     return e(
       'div',
       { className: 'lssh-transfer-card is-' + (transfer.status || 'running'), key: transfer.id },
@@ -264,6 +245,7 @@ export function TransfersDock(props) {
           { className: 'lssh-transfer-name' },
           e(Icon, { name: transfer.kind === 'upload' ? 'upload' : 'download', size: 13 }),
           e('span', { className: 'lssh-transfer-title', title: transferLabel(transfer) }, transferLabel(transfer)),
+          e('span', { className: 'lssh-transfer-server', title: serverTitle }, serverLabel),
           transfer.renamed ? e(Badge, { tone: 'warn' }, '已重命名') : null,
           transfer.status !== 'running' ? e(Badge, { tone: meta.tone }, meta.label) : null
         ),
@@ -342,38 +324,9 @@ export function TransfersDock(props) {
     )
   }
 
-  const headText = running.length
-    ? running.length + ' 个传输进行中' + (aggregate.speed ? ' · ' + fmtRate(aggregate.speed) : '')
-    : history.length
-      ? '没有进行中的传输 · 历史 ' + history.length + ' 条'
-      : '暂无传输记录'
-
-  return e(
+  return expanded ? e(
     'div',
     { className: 'lssh-transfers' },
-    e(
-      'div',
-      { className: 'lssh-transfers-head' },
-      e(Icon, { name: running.length ? 'upload' : 'clock', size: 13 }),
-      e('span', { className: 'lssh-transfers-title' }, '传输'),
-      running.length ? e(Badge, { tone: 'brand' }, String(running.length)) : null,
-      e('span', { className: 'lssh-transfers-summary', title: headText }, headText),
-      running.length
-        ? e(
-            'span',
-            { className: 'lssh-transfers-totalbar', title: aggregate.percent.toFixed(0) + '%' },
-            e('i', { style: { width: aggregate.percent.toFixed(1) + '%' } })
-          )
-        : null,
-      streamStatus === 'reconnecting' || streamStatus === 'closed'
-        ? e(Icon, { name: 'plugOff', size: 12, style: { color: 'var(--lssh-warn)' } })
-        : null,
-      e(IconBtn, {
-        icon: expanded ? 'chevronDown' : 'chevronUp',
-        title: expanded ? '收起传输面板' : '展开传输面板',
-        onClick: () => setExpanded((value) => !value)
-      })
-    ),
     expanded
       ? e(
           'div',
@@ -381,6 +334,7 @@ export function TransfersDock(props) {
           e(
             'div',
             { className: 'lssh-transfers-tabs' },
+            e('span', { className: 'lssh-transfers-title' }, '所有服务器'),
             e(
               'button',
               {
@@ -388,7 +342,7 @@ export function TransfersDock(props) {
                 className: 'lssh-transfers-tab' + (tab === 'active' ? ' is-active' : ''),
                 onClick: () => setTab('active')
               },
-              '进行中',
+              '进行中 / 最近',
               e('span', { className: 'lssh-transfers-count' }, String(activeList.length))
             ),
             e(
@@ -437,7 +391,7 @@ export function TransfersDock(props) {
               )
         )
       : null
-  )
+  ) : null
 }
 
 function transferLabel(transfer) {

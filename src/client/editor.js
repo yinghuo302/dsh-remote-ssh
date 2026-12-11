@@ -19,7 +19,7 @@ import {
 } from './api.js'
 import { downloadEntries, emitToast } from './file-ops.js'
 import { languageExtensionOrEmpty } from './lang-extension.js'
-import { useAppearance, editorThemeName, MODES, MODE_LABELS } from './appearance.js'
+import { useHostDark } from './appearance.js'
 import { EditorState, Compartment } from '@codemirror/state'
 import {
   EditorView,
@@ -232,60 +232,6 @@ export function languageLabelForPath(path) {
   return key && LANG_SPECS[key] ? LANG_SPECS[key].label : null
 }
 
-// ── 主题探测（宿主暗色/亮色）─────────────────────────────────────────────
-function parseColor(raw) {
-  const value = String(raw || '').trim()
-  if (!value) return null
-  let match = /^#([0-9a-f]{3,8})$/i.exec(value)
-  if (match) {
-    const hex = match[1]
-    if (hex.length === 3) {
-      return [parseInt(hex[0] + hex[0], 16), parseInt(hex[1] + hex[1], 16), parseInt(hex[2] + hex[2], 16)]
-    }
-    if (hex.length >= 6) {
-      return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]
-    }
-    return null
-  }
-  match = /^rgba?\(([^)]+)\)$/i.exec(value)
-  if (match) {
-    const parts = match[1].split(/[\s,/]+/).filter(Boolean).map((piece) => parseFloat(piece))
-    if (parts.length >= 3) return [parts[0], parts[1], parts[2]]
-  }
-  return null
-}
-
-function luminance(rgb) {
-  if (!rgb) return 1
-  const channel = (value) => {
-    const norm = Math.max(0, Math.min(255, value)) / 255
-    return norm <= 0.03928 ? norm / 12.92 : Math.pow((norm + 0.055) / 1.055, 2.4)
-  }
-  return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
-}
-
-function detectDark() {
-  try {
-    const root = document.documentElement
-    const computed = getComputedStyle(root)
-    const tokens = [
-      '--dsw-alias-bg-base',
-      '--dsw-alias-bg-layer-1',
-      '--lssh-bg',
-      '--lssh-layer1',
-      'background-color'
-    ]
-    for (const token of tokens) {
-      const color = parseColor(computed.getPropertyValue(token))
-      if (color) return luminance(color) < 0.35
-    }
-    if (root.classList.contains('dark') || (document.body && document.body.classList.contains('dark'))) return true
-  } catch (error) {
-    /* 探测失败按亮色处理 */
-  }
-  return false
-}
-
 // ── CodeMirror 主题（沿用宿主 token）──────────────────────────────────────
 const cmTheme = EditorView.theme({
   '&': { height: '100%', fontSize: '13px', backgroundColor: 'transparent' },
@@ -400,9 +346,7 @@ export function EditorPane(props) {
   const [conflict, setConflict] = useState(null)
   const [lastSaved, setLastSaved] = useState(null)
   // 配色与终端共用同一份设置（默认深色，跟随模式看宿主）
-  const [mode, cycleModeAppearance] = useAppearance()
-  const [hostDark, setHostDark] = useState(detectDark)
-  const dark = mode === 'follow' ? hostDark : editorThemeName(mode) === 'dark'
+  const dark = useHostDark()
   const [stats, setStats] = useState({ lines: 0, chars: 0, cursor: '1:1' })
   const [loadToken, setLoadToken] = useState(0)
   const [previewToken, setPreviewToken] = useState(0)
@@ -511,24 +455,6 @@ export function EditorPane(props) {
       alive = false
     }
   }, [serverId, path, kind, loadToken])
-
-  // 宿主主题跟随（只有「跟随应用」模式用得到）
-  useEffect(() => {
-    const update = () => setHostDark(detectDark())
-    update()
-    let observer = null
-    try {
-      observer = new MutationObserver(update)
-      const options = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-dsw-theme'] }
-      observer.observe(document.documentElement, options)
-      if (document.body) observer.observe(document.body, options)
-    } catch (error) {
-      report('editor', 'theme observer failed', { message: errorText(error) })
-    }
-    return () => {
-      if (observer) observer.disconnect()
-    }
-  }, [])
 
   // 挂载 CodeMirror
   useEffect(() => {
@@ -730,17 +656,6 @@ export function EditorPane(props) {
     }
   }, [confirm, name, onClose, notify])
 
-  // 顶栏配色控件：深色 → 浅色 → 跟随应用（与终端底部控件共用同一份设置）
-  const cycleTheme = () => {
-    try {
-      const index = MODES.indexOf(mode)
-      const next = MODES[(index + 1 + MODES.length) % MODES.length]
-      cycleModeAppearance(next)
-      report('editor', 'appearance cycled', { from: mode, to: next })
-    } catch (error) {
-      report('editor', 'appearance cycle failed', { message: errorText(error) })
-    }
-  }
   const surface = dark ? EDITOR_SURFACE.dark : EDITOR_SURFACE.light
   const surfaceStyle = { background: surface.background, color: surface.color, ...surface.vars }
   const surfaceBodyStyle = { background: surface.background }
@@ -889,17 +804,6 @@ export function EditorPane(props) {
       kind === 'text' && dirty ? e('span', { className: 'lssh-editor-dot', title: '有未保存修改' }) : null,
       e('span', { className: 'lssh-editor-path', title: path }, path),
       e('span', { className: 'lssh-editor-spacer' }),
-      e(
-        Btn,
-        {
-          size: 'sm',
-          variant: 'ghost',
-          icon: 'eye',
-          title: '切换配色：深色 → 浅色 → 跟随应用（与终端同步）',
-          onClick: cycleTheme
-        },
-        '主题：' + (MODE_LABELS[mode] || MODE_LABELS.dark)
-      ),
       statusBadge,
       kind === 'text' && doc.phase === 'ready'
         ? e(Btn, {

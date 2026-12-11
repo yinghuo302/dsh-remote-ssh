@@ -12,6 +12,7 @@ import appCss from './styles.css'
 import xtermCss from '@xterm/xterm/css/xterm.css'
 import { App } from './app.js'
 import { report } from './api.js'
+import { subscribeHostTheme } from './host-theme.js'
 
 const STYLE_ID = 'dsh-remote-ssh-style'
 const CSS = String(xtermCss || '') + '\n' + String(appCss || '')
@@ -80,6 +81,7 @@ function installErrorHooks() {
 export function apply(ctx) {
   injectStyles()
   const removeErrorHooks = installErrorHooks()
+  const stopThemeBridge = subscribeHostTheme(() => {})
   report('boot', '客户端模块已加载', { href: String(location && location.href || '').slice(0, 200) })
 
   const disposers = []
@@ -101,6 +103,7 @@ export function apply(ctx) {
 
   return () => {
     removeErrorHooks()
+    stopThemeBridge()
     disposers.forEach((dispose) => {
       try {
         dispose()

@@ -18,7 +18,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Btn, Checkbox, Icon, IconBtn, Input, Spinner, injectCss, useMenu, useToast } from './ui.js'
 import { errorText, report, rpc } from './api.js'
-import { isDark, terminalTheme, useAppearance } from './appearance.js'
+import { terminalTheme, useHostDark } from './appearance.js'
 
 // ── 常量 ────────────────────────────────────────────────────────────────────
 // xterm 无法解析 CSS var，必须用真实字体栈（与 styles.css 的 --lssh-mono 同族但更完整）。
@@ -153,7 +153,7 @@ function mixRgb(a, b, ratio) {
 }
 
 // ── 终端主题 ────────────────────────────────────────────────────────────────
-// 配色由 appearance.js 统一提供（dark 默认 / light / follow 跟随应用），这里只负责：
+// 配色由 appearance.js 根据宿主主题提供，这里负责：
 //  · 把 xterm theme 应用上去（term.options.theme）；
 //  · 从当前调色板派生搜索高亮所需的 #rrggbb（addon-search 只接受 hex）。
 
@@ -334,10 +334,9 @@ export function TerminalPane(props) {
   const paneKey = props.paneKey || attachedTerminalId || 'pane'
   const isActive = active !== false
 
-  // 外观：dark / light / follow（默认 dark，绝不跟着浅色应用变白）；切换控件在工作台状态条
-  const [appearanceMode] = useAppearance()
-  const appearanceRef = useRef(appearanceMode)
-  appearanceRef.current = appearanceMode
+  const hostDark = useHostDark()
+  const appearanceRef = useRef(hostDark)
+  appearanceRef.current = hostDark
 
   const paneKeyRef = useRef(paneKey)
   paneKeyRef.current = paneKey
@@ -834,7 +833,7 @@ export function TerminalPane(props) {
     const current = themeRef.current
     const mode = appearanceRef.current
     const theme = (current && current.theme) || terminalTheme(mode)
-    const dark = current ? !!current.dark : isDark(mode)
+    const dark = current ? !!current.dark : mode
     return {
       caseSensitive: !!caseSensitive,
       incremental: true,
@@ -940,7 +939,7 @@ export function TerminalPane(props) {
     // 初始配色由用户选择决定（默认 dark），xterm 无法解析 CSS var，必须传真实颜色
     const initialMode = appearanceRef.current
     const initialTheme = terminalTheme(initialMode)
-    themeRef.current = { theme: initialTheme, dark: isDark(initialMode) }
+    themeRef.current = { theme: initialTheme, dark: initialMode }
 
     let term = null
     try {
@@ -1328,74 +1327,21 @@ export function TerminalPane(props) {
     setPhase((prev) => (prev === 'error' ? prev : 'waiting'))
   }, [status])
 
-  // ── 主题：用户选择 dark/light 固定；只有 follow 才监听宿主主题变化 ──────────
   useEffect(() => {
-    let timer = null
-    let observer = null
-    let media = null
-
-    const apply = () => {
-      const next = terminalTheme(appearanceMode)
-      const dark = isDark(appearanceMode)
-      const previous = themeRef.current
-      themeRef.current = { theme: next, dark }
-      setTermBackground(next.background)
-      setTermForeground(next.foreground)
-      const term = termRef.current
-      if (!term) return
-      if (previous && JSON.stringify(previous.theme) === JSON.stringify(next)) return
-      try {
-        term.options.theme = next
-        report('term', '应用终端配色', { mode: appearanceMode, dark, background: next.background })
-      } catch (error) {
-        report('term', '应用终端主题失败', { message: String((error && error.message) || error) })
-      }
-    }
-
-    apply()
-
-    // dark / light 是固定值，监听宿主主题只会白烧 CPU，只有 follow 才挂观察者
-    if (appearanceMode !== 'follow') {
-      return () => {
-        if (timer) clearTimeout(timer)
-      }
-    }
-
-    const schedule = () => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => {
-        timer = null
-        apply()
-      }, 90)
-    }
-
+    const next = terminalTheme(hostDark)
+    const previous = themeRef.current
+    themeRef.current = { theme: next, dark: hostDark }
+    setTermBackground(next.background)
+    setTermForeground(next.foreground)
+    const term = termRef.current
+    if (!term || (previous && previous.dark === hostDark)) return
     try {
-      observer = new MutationObserver(schedule)
-      observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['class', 'style', 'data-theme', 'data-dsw-theme', 'data-color-scheme']
-      })
-      if (document.body) {
-        observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
-      }
+      term.options.theme = next
+      report('term', '应用宿主主题', { dark: hostDark })
     } catch (error) {
-      report('term', '主题监听不可用', { message: String((error && error.message) || error) })
+      report('term', '应用终端主题失败', { message: String((error && error.message) || error) })
     }
-    media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
-    if (media) {
-      if (media.addEventListener) media.addEventListener('change', schedule)
-      else if (media.addListener) media.addListener(schedule)
-    }
-
-    return () => {
-      if (timer) clearTimeout(timer)
-      if (observer) observer.disconnect()
-      if (media) {
-        if (media.removeEventListener) media.removeEventListener('change', schedule)
-        else if (media.removeListener) media.removeListener(schedule)
-      }
-    }
-  }, [appearanceMode])
+  }, [hostDark])
 
   // ── 搜索结果计数 ────────────────────────────────────────────────────────
   useEffect(() => {

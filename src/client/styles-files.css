@@ -518,6 +518,16 @@
   white-space: nowrap;
 }
 
+.lssh-transfer-server {
+  flex: 0 1 100px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--lssh-text-2);
+  font-size: 10.5px;
+}
+
 .lssh-transfer-progress {
   display: flex;
   flex-direction: column;

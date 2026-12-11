@@ -7,18 +7,16 @@
 //     ├─ Split（1~4 面板，左右或上下，gutter 拖动比例）
 //     │    └─ Panel → TerminalPane | EditorPane
 //     ├─ QuickCommands（quick.list/save/delete，点击只填入终端不执行）
-//     ├─ TransfersDock（底部传输面板）
-//     └─ 状态条（快捷键提示 + 终端底色色卡 + 主题切换）
+//     └─ 状态条（快捷键提示与磁盘状态）
 // 远程文件浏览器不在这里：它由 app.js 作为左侧常驻面板渲染，点文件后通过 registerOpenFile 开本工作台的标签。
 
-import { createElement as e, Fragment, useCallback, useEffect, useMemo, useRef, useState } from './react.js'
+import { createElement as e, Fragment, useCallback, useEffect, useRef, useState } from './react.js'
 import { Badge, Btn, Empty, Field, Icon, IconBtn, Input, Spinner, Textarea, injectCss, useConfirm, useMenu } from './ui.js'
 import { baseNameRemote, errorText, report, rpc } from './api.js'
 import { TerminalPane, closeTerminalSession } from './terminal.js'
-import { MODE_LABELS, MODES, terminalTheme, useAppearance } from './appearance.js'
+import { terminalTheme, useHostDark } from './appearance.js'
 import { statusMeta } from './servers-page.js'
 import { EditorPane } from './editor.js'
-import { TransfersDock } from './transfers-ui.js'
 import { DiskChip, DiskPanel } from './disks.js'
 import { normalizeSizes, repairLayout } from './layout-repair.js'
 
@@ -323,7 +321,7 @@ function QuickCommands({ serverId, onInsert, onToast, onClose }) {
 
 // ── 工作台 ──────────────────────────────────────────────────────────────────
 /** props: { server, state, onToast } */
-export function Workspace({ server, state, onToast, registerOpenFile, filesOpen, connectionId, fileScope, visible = true, onDocumentsChange, isSessionClosed }) {
+export function Workspace({ server, state, onToast, registerOpenFile, filesOpen, connectionId, fileScope, visible = true, onDocumentsChange, isSessionClosed, panelState = {}, onPanelChange }) {
   const serverId = server.id
   const layoutId = connectionId || serverId
   const resourceId = fileScope || serverId
@@ -335,13 +333,11 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
   const [activeKey, setActiveKey] = useState(null)
   const [direction, setDirection] = useState('row')
   const [sizes, setSizes] = useState([1])
-  const [quickOpen, setQuickOpen] = useState(false)
-  // 底部磁盘面板：默认收起，状态条的胶囊和标签栏按钮都能开合
-  const [disksOpen, setDisksOpen] = useState(false)
+  const quickOpen = !!panelState.quick
+  const disksOpen = !!panelState.disks
   const [paneStatus, setPaneStatus] = useState({})
   const [renaming, setRenaming] = useState(null)
-  // 外观：终端与编辑器共用（appearance.js 默认 dark，浅色应用里终端也不会变白）
-  const [appearanceMode, setAppearanceMode] = useAppearance()
+  const hostDark = useHostDark()
   // 每个面板里终端当前字号（状态条显示活动面板的）
   const [fontSizes, setFontSizes] = useState({})
 
@@ -385,19 +381,6 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
     const id = nextTabId()
     return { id, kind: 'term', title: '终端 ' + termCountRef.current, paneKey: id }
   }
-
-  // ── 外观（深色 / 浅色 / 跟随应用，终端 + 编辑器一起换）──────────────────────
-  const cycleAppearance = useCallback(() => {
-    const index = MODES.indexOf(appearanceMode)
-    const next = MODES[(index + 1) % MODES.length]
-    try {
-      setAppearanceMode(next)
-    } catch (error) {
-      report('workspace', '切换配色失败', { message: String((error && error.message) || error) })
-      return
-    }
-    report('workspace', '切换配色', { from: appearanceMode, to: next })
-  }, [appearanceMode, setAppearanceMode])
 
   // 终端字号变化（状态条显示活动面板的当前字号）
   const handleFontSize = useCallback((panelKey, size) => {
@@ -881,25 +864,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
   })()
   const activeTab = tabs.find((tab) => tab.id === activeTabId) || null
   const activeFontSize = activeKey && fontSizes[activeKey]
-  // follow 模式下宿主主题切换要重新取色（terminalTheme 在 follow 时会探测宿主 --lssh-bg）
-  const [hostProbe, setHostProbe] = useState(0)
-  useEffect(() => {
-    if (appearanceMode !== 'follow') return undefined
-    let observer = null
-    try {
-      observer = new MutationObserver(() => setHostProbe((n) => n + 1))
-      observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['class', 'style', 'data-theme', 'data-dsw-theme', 'data-color-scheme']
-      })
-    } catch (error) {
-      /* 探测失败时用当前配色即可 */
-    }
-    return () => {
-      if (observer) observer.disconnect()
-    }
-  }, [appearanceMode])
-  const terminalBackground = useMemo(() => terminalTheme(appearanceMode), [appearanceMode, hostProbe]).background
+  const terminalBackground = terminalTheme(hostDark).background
 
   const renderPaneHead = (panel) => {
     const tab = tabs.find((item) => item.id === panel.tabId) || null
@@ -969,7 +934,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
     'div',
     { className: 'lssh-workbench' },
     banner,
-    e(
+    connectionId && tabs.length <= 1 ? null : e(
       'div',
       { className: 'lssh-tabbar' },
       e(
@@ -1044,18 +1009,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
           active: direction === 'column' && panels.length > 1,
           onClick: () => splitPane('column')
         }),
-        e(IconBtn, {
-          icon: 'hist',
-          title: '快捷命令',
-          active: quickOpen,
-          onClick: () => setQuickOpen((open) => !open)
-        }),
-        e(IconBtn, {
-          icon: 'disk',
-          title: disksOpen ? '收起磁盘面板' : '磁盘与内存（实时）',
-          active: disksOpen,
-          onClick: () => setDisksOpen((open) => !open)
-        })
+
       )
     ),
     e(
@@ -1097,11 +1051,11 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
       ? e(DiskPanel, {
           serverId: resourceId,
           active: !!isConnected && visible,
-          onClose: () => setDisksOpen(false),
+          onClose: () => onPanelChange?.('disks', false),
           onToast
         })
       : null,
-    // 全工作台唯一的状态条：快捷键提示 + 主题切换（终端的提示行上移到这里，避免每个终端面板重复一条）
+    // 工作台状态条：快捷键提示及磁盘使用情况。
     e(
       'div',
       { className: 'lssh-workbench-status' },
@@ -1120,34 +1074,18 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen,
         serverId: resourceId,
         active: !!isConnected && visible,
         open: disksOpen,
-        onClick: () => setDisksOpen((open) => !open)
+        onClick: () => onPanelChange?.('disks')
       }),
-      e('span', {
-        className: 'lssh-status-swatch',
-        title: '当前终端底色 ' + terminalBackground,
-        style: { background: terminalBackground }
-      }),
-      e(
-        Btn,
-        {
-          size: 'sm',
-          variant: 'ghost',
-          icon: 'eye',
-          title: '终端与编辑器配色（跟随应用=使用应用主题的亮暗）',
-          onClick: cycleAppearance
-        },
-        '主题：' + (MODE_LABELS[appearanceMode] || appearanceMode)
-      )
+
     ),
     quickOpen
       ? e(QuickCommands, {
           serverId,
           onToast,
           onInsert: (text) => insertToActiveTerminal(text),
-          onClose: () => setQuickOpen(false)
+          onClose: () => onPanelChange?.('quick', false)
         })
       : null,
-    e(TransfersDock, { onToast }),
     menuNode
   )
 }

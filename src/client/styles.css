@@ -39,6 +39,23 @@
   --lssh-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
+/* 独立窗口不载入 DSH 的 token 表，使用主窗口同步的解析后主题。 */
+.lssh-root[data-lssh-popout-scheme='dark'] {
+  --lssh-bg: #17191f;
+  --lssh-layer1: #20232a;
+  --lssh-layer2: #2b2e38;
+  --lssh-overlay: #252830;
+  --lssh-line: rgba(255, 255, 255, 0.10);
+  --lssh-line-strong: rgba(255, 255, 255, 0.20);
+  --lssh-brand: #91adff;
+  --lssh-text: #e1e4eb;
+  --lssh-text-2: #aab0bf;
+  --lssh-error: #ff8d99;
+  --lssh-success: #86d2a4;
+  --lssh-warn: #f0bf69;
+  --lssh-idle: #8a91a0;
+}
+
 /* ── 面板底座 ───────────────────────────────────────────────────────────── */
 .lssh-root {
   display: flex;

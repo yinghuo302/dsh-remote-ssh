@@ -1,6 +1,5 @@
 // dsh-remote-ssh — 主面板（client-shell）
-// 布局：topbar（全宽） / body = 左远程文件栏（可拖宽、可关） + 右工作台（Workspace）
-// 服务器列表不再是常驻列，改成左侧抽屉（overlay，选中/ESC/点外部自动关）。
+// 布局：topbar / 会话标签及工具栏 / 服务器与文件侧栏 + 工作台。
 // 事件流只在这里 subscribe 一次，然后分发给子组件：
 //   ssh / hostkey / auth / auth-done / toast  → 本地状态与弹窗
 //   term / term-exit                          → terminal.js 的 emitTermEvent()
@@ -9,10 +8,12 @@ import { Badge, Btn, Empty, Icon, IconBtn, Spinner, injectCss, useToast, useConf
 import { errorText, report, rpc, subscribe } from './api.js'
 import { AuthDialog, HostKeyDialog, ServerDialog, ServersPage, statusMeta } from './servers-page.js'
 import { Workspace } from './workspace.js'
+import { useHostDark } from './appearance.js'
 import { FilesPanel } from './files.js'
+import { TransfersDock } from './transfers-ui.js'
 import { emitTermEvent, markServerTerminalsDead, forgetConnection } from './terminal.js'
 import { sessionFileScope } from './file-scope.js'
-import { markClosedSession, nextActiveSession } from './session-tabs.js'
+import { markClosedSession, nextActiveSession, updateSessionPanel } from './session-tabs.js'
 import { pendingMap, updatePending } from './pending-requests.js'
 
 const CSS = `
@@ -22,8 +23,7 @@ const CSS = `
 .lssh-files-gutter{flex:0 0 4px;width:4px;cursor:col-resize;background:transparent;transition:background .12s}
 .lssh-files-gutter:hover,.lssh-files-gutter.is-dragging{background:var(--lssh-brand)}
 .lssh-main-col{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--lssh-bg);position:relative}
-.lssh-drawer{position:absolute;left:0;top:0;bottom:0;width:300px;z-index:30;display:flex;flex-direction:column;min-height:0;background:var(--lssh-layer1);border-right:1px solid var(--lssh-line-strong);box-shadow:var(--lssh-shadow);animation:lssh-drawer-in .14s ease-out}
-@keyframes lssh-drawer-in{from{transform:translateX(-12px);opacity:.4}to{transform:translateX(0);opacity:1}}
+.lssh-drawer{display:flex;flex:0 0 300px;width:300px;min-width:0;min-height:0;flex-direction:column;overflow:hidden;background:var(--lssh-layer1);border-right:1px solid var(--lssh-line)}
 .lssh-drawer-head{display:flex;align-items:center;gap:6px;padding:9px 6px 7px 12px;border-bottom:1px solid var(--lssh-line);flex:0 0 auto;background:var(--lssh-sidebar)}
 .lssh-drawer-title{font-size:12px;font-weight:600;letter-spacing:.03em;color:var(--lssh-text-2);white-space:nowrap;flex:1;min-width:0}
 .lssh-drawer-body{flex:1;min-height:0;overflow:auto}
@@ -48,7 +48,11 @@ const CSS = `
 .lssh-stage-text{font-size:12px;line-height:1.65;color:var(--lssh-text-2);max-width:460px}
 .lssh-stage-meta{font-family:var(--lssh-mono);font-size:11.5px;color:var(--lssh-text-2);opacity:.85}
 .lssh-stage-actions{display:flex;align-items:center;gap:8px;margin-top:4px}
-.lssh-session-tabs{display:flex;align-items:center;gap:4px;flex:none;overflow-x:auto;background:var(--lssh-layer1);border-bottom:1px solid var(--lssh-line);padding:3px 6px}
+.lssh-session-bar{display:flex;align-items:center;flex:none;min-width:0;background:var(--lssh-layer1);border-bottom:1px solid var(--lssh-line);padding:3px 6px;gap:4px}
+.lssh-session-tabs{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto}
+.lssh-session-actions{display:flex;align-items:center;gap:2px;flex:none}
+.lssh-transfer-action{display:inline-flex;align-items:center;position:relative}
+.lssh-transfer-indicator{position:absolute;right:2px;top:2px;width:7px;height:7px;border-radius:50%;background:var(--lssh-brand);pointer-events:none}
 .lssh-session-tab{display:flex;align-items:center;gap:6px;max-width:220px;padding:4px 8px;border:1px solid transparent;border-radius:6px;cursor:pointer;white-space:nowrap;color:var(--lssh-text-2)}
 .lssh-session-tab.is-active{background:var(--lssh-layer2);border-color:var(--lssh-line-strong);color:var(--lssh-text)}
 .lssh-session-tab-title{overflow:hidden;text-overflow:ellipsis}
@@ -60,6 +64,7 @@ injectCss('shell-app', CSS)
 
 const SELECTED_KEY = 'dsh-remote-ssh.selected'
 const ACTIVE_SESSION_KEY = 'dsh-remote-ssh.active-session'
+const SERVERS_OPEN_KEY = 'dsh-remote-ssh.servers-open'
 const FILES_WIDTH_KEY = 'dsh-remote-ssh.filesWidth'
 const FILES_WIDTH_DEFAULT = 280
 const FILES_WIDTH_MIN = 220
@@ -196,6 +201,7 @@ function ConnectStage({ server, state, onToast, onCreateSession }) {
 }
 
 export function App(props) {
+  const hostDark = useHostDark()
   const toast = useToast()
   const [confirmClose, confirmCloseNode] = useConfirm()
   const openDocumentsRef = useRef(new Map())
@@ -237,9 +243,12 @@ export function App(props) {
   const [selectedId, setSelectedId] = useState(() =>
     standalone ? popoutServerId : readStored(SELECTED_KEY, '') || null
   )
-  // 服务器列表抽屉：默认打开（首次进入直接看到列表）；已有选中项时收起
-  const [serversOpen, setServersOpen] = useState(true)
+  // 固定侧栏可由用户开关，并跨页面重载保留选择。
+  const [serversOpen, setServersOpen] = useState(() => readStored(SERVERS_OPEN_KEY, '1') !== '0')
   const [filesOpen, setFilesOpen] = useState(false)
+  const [sessionPanels, setSessionPanels] = useState({})
+  const [transfersOpen, setTransfersOpen] = useState(false)
+  const [runningTransfers, setRunningTransfers] = useState(0)
   const [filesWidth, setFilesWidth] = useState(() => clampWidth(readStored(FILES_WIDTH_KEY, FILES_WIDTH_DEFAULT)))
   // 文件面板 → 工作台 的「打开文件标签」通道（Workspace 挂载时把自己的 openFileTab 注册进来）
   const openFileRef = useRef(new Map())
@@ -373,6 +382,7 @@ export function App(props) {
           markClosedSession(closingSessionsRef.current, event.connectionId)
           forgetConnection(event.connectionId)
           openDocumentsRef.current.delete(event.connectionId)
+          setSessionPanels(current => { const next = { ...current }; delete next[event.connectionId]; return next })
           fileRegistrarsRef.current.delete(event.connectionId)
           openFileRef.current.delete(event.connectionId)
           if (!initiatedHere && activeConnectionRef.current === event.connectionId) {
@@ -503,16 +513,9 @@ export function App(props) {
     }
   }, [])
 
-  // 首次列表就绪后决定抽屉初始状态：没有可用选中项 → 抽屉打开
-  const initialDrawerRef = useRef(false)
   useEffect(() => {
-    if (loading || initialDrawerRef.current) return
-    initialDrawerRef.current = true
-    const hasSelected = !!(selectedId && servers.some((item) => item.id === selectedId))
-    setServersOpen(!hasSelected)
-    report('app', '初始抽屉状态', { open: !hasSelected, servers: servers.length, selected: selectedId || null })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, servers])
+    if (!standalone) writeStored(SERVERS_OPEN_KEY, serversOpen ? '1' : '0')
+  }, [serversOpen, standalone])
 
   // 记住选中的服务器：独立窗口（standalone）不写，避免把 popout 的服务器写回主窗口。
   const rememberSelected = useCallback((id) => {
@@ -529,7 +532,6 @@ export function App(props) {
       if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, '')
       setFilesOpen(false)
       rememberSelected(server.id)
-      setServersOpen(false)
     },
     [rememberSelected]
   )
@@ -545,7 +547,6 @@ export function App(props) {
     setActiveConnectionId(id)
     if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, id)
     setFilesOpen(false)
-    setServersOpen(false)
   }, [rememberSelected])
 
   const activateSession = useCallback((session) => {
@@ -554,7 +555,6 @@ export function App(props) {
     rememberSelected(session.serverId)
     if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, session.connectionId)
     setFilesOpen(false)
-    setServersOpen(false)
   }, [rememberSelected])
 
   const closeSession = useCallback(async (connectionId) => {
@@ -595,9 +595,14 @@ export function App(props) {
   const toggleServers = useCallback(() => {
     setServersOpen((prev) => {
       const next = !prev
-      report('app', next ? '打开服务器抽屉' : '关闭服务器抽屉')
+      report('app', next ? '显示服务器侧栏' : '隐藏服务器侧栏')
       return next
     })
+  }, [])
+
+  const setSessionPanel = useCallback((connectionId, name, value) => {
+    if (!connectionId) return
+    setSessionPanels(current => updateSessionPanel(current, connectionId, name, value))
   }, [])
 
   const toggleFiles = useCallback(() => {
@@ -607,36 +612,6 @@ export function App(props) {
       return next
     })
   }, [])
-
-  // 抽屉：ESC 关闭；点抽屉外部关闭（点 topbar 上的开关按钮除外，否则会关掉再打开）
-  const drawerRef = useRef(null)
-  const modalOpen = () => !!(document.querySelector && document.querySelector('.lssh-modal-backdrop'))
-  useEffect(() => {
-    if (!serversOpen) return undefined
-    const onKeyDown = (event) => {
-      if (event.key !== 'Escape' && event.key !== 'Esc') return
-      // 抽屉里的对话框自己处理 ESC，别顺手把抽屉也关了
-      if (modalOpen()) return
-      setServersOpen(false)
-      report('app', 'ESC 关闭服务器抽屉')
-    }
-    const onPointerDown = (event) => {
-      if (modalOpen()) return
-      const target = event.target
-      if (target instanceof Element) {
-        if (target.closest('.lssh-drawer')) return
-        if (target.closest('[data-lssh-drawer-toggle]')) return
-      }
-      setServersOpen(false)
-      report('app', '点击外部关闭服务器抽屉')
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('pointerdown', onPointerDown, true)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown, true)
-    }
-  }, [serversOpen])
 
   // 文件面板宽度：拖动分割条（rAF 节流），松手持久化，双击恢复 280
   const filesWidthRef = useRef(filesWidth)
@@ -953,6 +928,8 @@ export function App(props) {
         visible,
         onToast: toast,
         filesOpen: visible && filesOpen,
+        panelState: sessionPanels[session.connectionId] || {},
+        onPanelChange: (name, value) => setSessionPanel(session.connectionId, name, value),
         onDocumentsChange: hasDocuments => openDocumentsRef.current.set(session.connectionId, hasDocuments),
         isSessionClosed: () => closingSessionsRef.current.has(session.connectionId),
         registerOpenFile: registerOpenFile(session.connectionId)
@@ -995,14 +972,14 @@ export function App(props) {
   const drawerNode = serversOpen && !standalone
     ? e(
         'div',
-        { className: 'lssh-drawer', ref: drawerRef },
+        { className: 'lssh-drawer' },
         e(
           'div',
           { className: 'lssh-drawer-head' },
           // 只保留这一套头部：ServersPage 在抽屉里以 headless 渲染，避免两行「服务器」标题 + 两个 server 图标
           e('span', { className: 'lssh-drawer-title' }, '服务器' + (servers.length ? ' · ' + servers.length : '')),
           e(IconBtn, { icon: 'refresh', title: '刷新列表', onClick: refreshClick }),
-          e(IconBtn, { icon: 'close', title: '关闭（ESC）', onClick: () => setServersOpen(false) })
+          e(IconBtn, { icon: 'close', title: '关闭服务器列表', onClick: () => setServersOpen(false) })
         ),
         e(
           'div',
@@ -1023,7 +1000,9 @@ export function App(props) {
       )
     : null
 
-  const sessionTabs = e('div', { className: 'lssh-session-tabs', role: 'tablist', 'aria-label': 'SSH 会话' },
+  const activePanels = sessionPanels[activeConnectionId] || {}
+  const sessionTabs = e('div', { className: 'lssh-session-bar' },
+    e('div', { className: 'lssh-session-tabs', role: 'tablist', 'aria-label': 'SSH 会话' },
     sessionList.map(session => {
       const server = servers.find(item => item.id === session.serverId)
       const title = server?.name || server?.host || session.serverId
@@ -1039,11 +1018,17 @@ export function App(props) {
       e('span', { className: 'lssh-session-tab-title', title }, title),
       e(IconBtn, { icon: 'close', title: '关闭 SSH 会话', onClick: event => { event.stopPropagation(); void closeSession(session.connectionId) } }))
     }),
-    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: () => setServersOpen(true), 'data-lssh-drawer-toggle': '1' }) : null)
+    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: () => setServersOpen(true) }) : null),
+    e('div', { className: 'lssh-session-actions' },
+      e(IconBtn, { icon: 'hist', title: '快捷命令', disabled: !activeSession, active: !!activePanels.quick, onClick: () => setSessionPanel(activeConnectionId, 'quick') }),
+      e(IconBtn, { icon: 'disk', title: activePanels.disks ? '收起磁盘与内存' : '展开磁盘与内存', disabled: !activeSession, active: !!activePanels.disks, onClick: () => setSessionPanel(activeConnectionId, 'disks') }),
+      e('span', { className: 'lssh-transfer-action' },
+        e(IconBtn, { icon: 'upload', title: (transfersOpen ? '收起传输记录' : '展开传输记录') + (runningTransfers ? '（有进行中的传输）' : ''), active: transfersOpen, onClick: () => setTransfersOpen(open => !open) }),
+        runningTransfers ? e('span', { className: 'lssh-transfer-indicator', 'aria-hidden': true }) : null)))
 
   return e(
     'div',
-    { className: 'lssh-root' },
+    { className: 'lssh-root', 'data-lssh-popout-scheme': standalone ? (hostDark ? 'dark' : 'light') : undefined },
     e(
       'div',
       { className: 'lssh-shell' },
@@ -1114,8 +1099,7 @@ export function App(props) {
       ),
       sessionTabs,
       banners.length ? e('div', { className: 'lssh-shell-banners' }, banners) : null,
-      e('div', { className: 'lssh-body' }, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews)),
-      drawerNode
+      e('div', { className: 'lssh-body' }, drawerNode, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews, e(TransfersDock, { onToast: toast, expanded: transfersOpen, onRunningChange: setRunningTransfers, servers })))
     ),
     hostkeyNode,
     authNode,
