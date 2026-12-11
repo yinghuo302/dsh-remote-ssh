@@ -78,7 +78,7 @@
     "smoke": "node scripts/smoke-host.mjs",
     "check": "node scripts/check-bundle.mjs",
     "test:system": "node scripts/check-system.mjs",
-    "test:ai": "node scripts/test-ai-tools.mjs",
+    "test:ai": "node scripts/test-ai-tools.mjs && node scripts/test-isolation.mjs",
     "test:release": "node --test scripts/test-release.mjs scripts/test-release-workflow.mjs",
     "mock": "node scripts/serve-mock.mjs"
   }

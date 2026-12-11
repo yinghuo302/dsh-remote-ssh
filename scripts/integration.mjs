@@ -293,6 +293,20 @@ try {
 
   if (!created.serverId) throw new Error('servers.save 未拿到 serverId，后续步骤无法进行')
 
+  await step('1.ai', 'AI 与 UI 指纹确认和连接状态隔离', async () => {
+    const from = events.length
+    services.aiSsh.connect(created.serverId)
+    const challenge = await waitEvent(item => item.type === 'hostkey' && item.scope === 'ai' && item.serverId === created.serverId && item.pending, 'AI 主机指纹', { from })
+    const snapshot = (await rpcOk('ssh.states', {})).value
+    expect(snapshot.states[created.serverId].status === 'disconnected', 'AI 连接不改变 UI 状态', snapshot.states)
+    expect(snapshot.pendings.hostkeys.some(item => item.serverId === created.serverId && item.scope === 'ai'), 'AI 指纹可由用户确认', snapshot.pendings)
+    await rpcOk('hostkey.answer', { serverId: created.serverId, scope: 'ai', requestId: challenge.pending.requestId, accept: true, remember: false })
+    await services.aiSsh.requireReady(created.serverId)
+    expect((await serverState(created.serverId)).status === 'disconnected', 'AI 连接后 UI 仍未连接', await serverState(created.serverId))
+    services.aiSsh.disconnect(created.serverId)
+    return 'AI 指纹按作用域确认，UI 保持断开'
+  })
+
   // ═══ 2. servers.connect → hostkey pending ═════════════════════════════════
   await step('2', 'servers.connect → 事件层收到 hostkey pending', async () => {
     const from = events.length
@@ -325,13 +339,16 @@ try {
     expect(state.status === 'connecting', '断开后可立即发起新连接', state)
     const event = await waitEvent(item => item.type === 'hostkey' && item.serverId === created.serverId && !!item.pending, '重连后的主机指纹', { from })
     expect(event.pending.sha256 === hostSha, '重连使用相同主机指纹', event.pending)
+    const stale = await rpcFail('hostkey.answer', { serverId: created.serverId, requestId: hostPending.requestId, accept: true, remember: true })
+    expect(stale.error.code === 'input/invalid', '过期指纹请求不得确认新连接', stale.error)
+    hostPending = event.pending
     return '取消成功，重连等待指纹确认'
   })
 
   // ═══ 3. hostkey.answer → accepted → connected ═════════════════════════════
   await step('3', 'hostkey.answer(accept+remember) → pending:null → connected', async () => {
     const from = events.length
-    const res = await rpcOk('hostkey.answer', { serverId: created.serverId, accept: true, remember: true })
+    const res = await rpcOk('hostkey.answer', { serverId: created.serverId, requestId: hostPending.requestId, accept: true, remember: true })
     expect(res.value.state && typeof res.value.state.status === 'string', 'answer 返回 {state}', show(res.value))
     const cleared = await waitEvent(
       (item) => item.type === 'hostkey' && item.serverId === created.serverId && item.pending === null,
@@ -362,7 +379,7 @@ try {
     return 'sha256=' + sha.slice(0, 22) + '… acceptedAt=' + view.hostFingerprint.acceptedAt
   })
 
-  await step('4.ai', 'AI 工具复用连接执行命令', async () => {
+  await step('4.ai', 'AI 工具使用独立连接执行命令', async () => {
     const { registerAiTools } = await import('../lib/ai-tools.js')
     const tools = new Map()
     const dispose = registerAiTools({
@@ -371,14 +388,21 @@ try {
     }, hub)
     try {
       const list = await tools.get('ssh_list_servers').execute()
-      expect(list.servers.some(item => item.id === created.serverId && item.state.status === 'connected'), 'AI 列表包含已连接服务器', list)
+      expect(list.servers.some(item => item.id === created.serverId && item.state.status === 'disconnected'), 'UI 已连接时 AI 仍未连接', list)
       const before = created.mock1.stats.auths
       const connection = await tools.get('ssh_connect').execute({ serverId: created.serverId })
-      expect(connection.state.status === 'connected', '复用现有连接', connection)
+      expect(connection.state.status !== 'connected', 'AI 启动独立连接', connection)
+      await services.aiSsh.requireReady(created.serverId)
+      expect(created.mock1.stats.auths === before + 1, '独立 SSH 认证', created.mock1.stats.auths)
+      await rpcOk('servers.disconnect', { id: created.serverId })
+      expect(services.aiSsh.getState(created.serverId).status === 'connected', '断开 UI 不影响 AI 连接', services.aiSsh.getState(created.serverId))
       const result = await tools.get('ssh_exec').execute({ serverId: created.serverId, command: 'pwd' }, { signal: new AbortController().signal })
-      expect(result.code === 0 && result.stdout.trim() === MOCK_HOME, '返回远端命令结果', result)
-      expect(created.mock1.stats.auths === before, '命令复用同一个 SSH 连接', created.mock1.stats.auths)
-      return 'stdout=' + result.stdout.trim() + ' code=' + result.code
+      expect(result.code === 0 && result.stdout.trim() === MOCK_HOME, 'UI 断开后 AI 仍可执行命令', result)
+      await rpcOk('servers.connect', { id: created.serverId })
+      await services.ssh.requireReady(created.serverId)
+      await tools.get('ssh_disconnect').execute({ serverId: created.serverId })
+      expect((await serverState(created.serverId)).status === 'connected', '断开 AI 不影响 UI 连接', await serverState(created.serverId))
+      return '独立认证、执行与断开均不影响 UI'
     } finally { dispose() }
   })
 
@@ -742,6 +766,7 @@ try {
       { from, timeout: 20000 }
     )
     const pending = event.pending
+    hostPending = pending
     expect(pending.kind === 'changed', "pending.kind === 'changed'", show(pending))
     expect(pending.sha256 !== hostSha, '新指纹与旧指纹不同', 'old=' + hostSha + ' new=' + show(pending.sha256))
     expect(pending.previous === hostSha, 'pending.previous === 旧指纹', show(pending.previous))
@@ -750,7 +775,7 @@ try {
 
   await step('11.2', 'hostkey.answer(accept:false) → 状态 error，且没有发认证请求', async () => {
     const beforeAuths = created.mock2.stats.auths
-    await rpcOk('hostkey.answer', { serverId: created.serverId, accept: false, remember: false })
+    await rpcOk('hostkey.answer', { serverId: created.serverId, requestId: hostPending.requestId, accept: false, remember: false })
     const state = await waitUntil(async () => {
       const current = await serverState(created.serverId)
       return current && current.status === 'error' ? current : null

@@ -827,6 +827,8 @@ export function HostKeyDialog(props) {
       try {
         await rpc('hostkey.answer', {
           serverId: request.serverId,
+          scope: request.scope,
+          requestId: request.requestId,
           accept: !!accept,
           remember: !!accept && (changed ? true : remember)
         })
@@ -896,7 +898,7 @@ export function HostKeyDialog(props) {
     Modal,
     {
       title: changed ? '⚠ 主机密钥已变更' : '首次连接：确认主机指纹',
-      subtitle: 'SSH 会校验主机身份，防止中间人攻击',
+      subtitle: (request.scope === 'ai' ? 'AI 连接 · ' : '界面连接 · ') + 'SSH 会校验主机身份，防止中间人攻击',
       onClose: busy ? () => {} : () => answer(false),
       footer,
       width: 620
@@ -986,6 +988,7 @@ export function AuthDialog(props) {
     try {
       await rpc('auth.answer', {
         serverId: request.serverId,
+        scope: request.scope,
         requestId: request.requestId,
         responses: prompts.map((prompt, index) => String(values[index] || ''))
       })
@@ -1005,10 +1008,22 @@ export function AuthDialog(props) {
     }
   }, [onDone, onToast, prompts, request, values])
 
+  const cancel = useCallback(async () => {
+    setBusy(true)
+    try {
+      await rpc('auth.answer', { serverId: request.serverId, scope: request.scope, requestId: request.requestId, cancel: true })
+      if (onDone) onDone()
+    } catch (error) {
+      setErrorMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }, [onDone, request])
+
   const footer = e(
     'div',
     { style: { display: 'flex', gap: 8, justifyContent: 'flex-end', width: '100%' } },
-    e(Btn, { variant: 'ghost', onClick: busy ? undefined : onDone, disabled: busy }, '取消'),
+    e(Btn, { variant: 'ghost', onClick: cancel, disabled: busy }, '取消'),
     e(Btn, { variant: 'primary', icon: 'check', onClick: submit, disabled: busy }, busy ? '提交中…' : '提交')
   )
 
@@ -1016,8 +1031,8 @@ export function AuthDialog(props) {
     Modal,
     {
       title: request && request.name ? '认证：' + request.name : '交互式认证',
-      subtitle: '服务器要求额外验证' + (serverName ? '（' + serverName + '）' : ''),
-      onClose: busy ? () => {} : onDone,
+      subtitle: (request.scope === 'ai' ? 'AI 连接 · ' : '界面连接 · ') + '服务器要求额外验证' + (serverName ? '（' + serverName + '）' : ''),
+      onClose: busy ? () => {} : cancel,
       footer,
       width: 520
     },

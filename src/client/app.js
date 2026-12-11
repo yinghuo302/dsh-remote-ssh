@@ -11,6 +11,7 @@ import { AuthDialog, HostKeyDialog, ServerDialog, ServersPage, statusMeta } from
 import { Workspace } from './workspace.js'
 import { FilesPanel } from './files.js'
 import { emitTermEvent, markServerTerminalsDead } from './terminal.js'
+import { pendingMap, updatePending } from './pending-requests.js'
 
 const CSS = `
 .lssh-shell{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;height:100%;overflow:hidden}
@@ -87,8 +88,8 @@ function sameState(a, b) {
 // ssh.states 返回的 pendings 形状做兼容处理
 function normalizePendingHost(entry) {
   if (!entry) return null
-  if (entry.pending) return { serverId: entry.serverId, pending: entry.pending }
-  if (entry.host && entry.algo) return { serverId: entry.serverId, pending: entry }
+  if (entry.pending) return { serverId: entry.serverId, scope: entry.scope, requestId: entry.pending.requestId, pending: entry.pending }
+  if (entry.host && entry.algo) return { serverId: entry.serverId, scope: entry.scope, pending: entry }
   return null
 }
 
@@ -97,6 +98,7 @@ function normalizePendingAuth(entry) {
   if (Array.isArray(entry.prompts) || entry.requestId) {
     return {
       serverId: entry.serverId,
+      scope: entry.scope,
       requestId: entry.requestId,
       name: entry.name || '',
       instructions: entry.instructions || '',
@@ -219,12 +221,16 @@ export function App(props) {
   // 文件面板 → 工作台 的「打开文件标签」通道（Workspace 挂载时把自己的 openFileTab 注册进来）
   const openFileRef = useRef(null)
   const [sseStatus, setSseStatus] = useState('connecting')
-  const [hostkeyRequest, setHostkeyRequest] = useState(null)
-  const [authRequest, setAuthRequest] = useState(null)
+  const [hostkeyRequests, setHostkeyRequests] = useState({})
+  const [authRequests, setAuthRequests] = useState({})
+  const hostkeyRequest = Object.values(hostkeyRequests)[0] || null
+  const authRequest = Object.values(authRequests)[0] || null
   // 首页空态直接弹「新建服务器」对话框（不等用户先进抽屉再点添加）
   const [createOpen, setCreateOpen] = useState(false)
 
   const mountedRef = useRef(true)
+  const pendingRevision = useRef(0)
+  const sshRevision = useRef(0)
   const statesRef = useRef({})
   const serversRef = useRef([])
   const selectedRef = useRef(selectedId)
@@ -244,6 +250,8 @@ export function App(props) {
     }
     let stateMap = {}
     let pendings = null
+    const pendingAtStart = pendingRevision.current
+    const sshAtStart = sshRevision.current
     try {
       const stateValue = await rpc('ssh.states')
       stateMap = (stateValue && stateValue.states) || {}
@@ -254,9 +262,11 @@ export function App(props) {
     if (!mountedRef.current) return
     setServers(list)
     if (!listError) {
-      const mergedStates = Object.assign({}, statesRef.current, stateMap)
-      statesRef.current = mergedStates
-      setStates(mergedStates)
+      if (sshAtStart === sshRevision.current) {
+        const mergedStates = Object.assign({}, statesRef.current, stateMap)
+        statesRef.current = mergedStates
+        setStates(mergedStates)
+      }
       setLoading(false)
       setLoadError(null)
     } else {
@@ -265,13 +275,12 @@ export function App(props) {
       report('app', '服务器列表加载失败', { message: errorText(listError), code: listError && listError.code })
       toastRef.current.error('服务器列表加载失败：' + errorText(listError))
     }
-    if (pendings) {
-      const hostEntry = (pendings.hostkeys || [])[0]
-      const authEntry = (pendings.auths || [])[0]
-      const host = normalizePendingHost(hostEntry)
-      const auth = normalizePendingAuth(authEntry)
-      if (host) setHostkeyRequest(host)
-      if (auth) setAuthRequest(auth)
+    if (pendings && pendingAtStart === pendingRevision.current) {
+      setHostkeyRequests(pendingMap((pendings.hostkeys || []).map(normalizePendingHost).filter(Boolean)))
+      setAuthRequests(pendingMap((pendings.auths || []).map(normalizePendingAuth).filter(Boolean)))
+    }
+    if (pendings && (pendingAtStart !== pendingRevision.current || sshAtStart !== sshRevision.current)) {
+      void loadRef.current('state-resync')
     }
     report('app', '服务器列表已就绪', { count: list.length, reason })
   }, [])
@@ -310,6 +319,8 @@ export function App(props) {
 
     const handleEvent = (event) => {
       if (!event || typeof event !== 'object' || typeof event.type !== 'string') return
+      if (event.type === 'hostkey' || event.type === 'auth' || event.type === 'auth-done') pendingRevision.current += 1
+      if (event.type === 'ssh') sshRevision.current += 1
       switch (event.type) {
         case 'hello': {
           report('app', '事件流已建立', { at: event.at })
@@ -354,7 +365,7 @@ export function App(props) {
             serverId: event.serverId,
             kind: pending && pending.kind
           })
-          setHostkeyRequest(pending ? { serverId: event.serverId, pending } : null)
+          setHostkeyRequests(current => updatePending(current, { serverId: event.serverId, scope: event.scope, requestId: pending?.requestId || event.requestId, pending }, !!pending))
           return
         }
         case 'auth': {
@@ -363,18 +374,19 @@ export function App(props) {
             requestId: event.requestId,
             promptCount: (event.prompts || []).length
           })
-          setAuthRequest({
+          setAuthRequests(current => updatePending(current, {
             serverId: event.serverId,
+            scope: event.scope,
             requestId: event.requestId,
             name: event.name || '',
             instructions: event.instructions || '',
             prompts: event.prompts || []
-          })
+          }, true))
           return
         }
         case 'auth-done': {
           report('app', '交互式认证结束', { serverId: event.serverId, requestId: event.requestId, ok: event.ok })
-          setAuthRequest((prev) => (prev && prev.requestId === event.requestId ? null : prev))
+          setAuthRequests(current => updatePending(current, event, false))
           if (!event.ok) toastRef.current.warn('交互式认证未通过（可能已取消或凭证错误）')
           return
         }
@@ -437,101 +449,22 @@ export function App(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, servers])
 
-  // 选中即连接：除非会话已经在连/已连/重试中，否则自动发起 servers.connect。
-  // 失败只 toast，不阻断选中（首次 TOFU 指纹弹窗、缺少凭据的 input/invalid 都走既有流程）。
-  // 「切走再切回」的自动恢复也走这里（reason === 'resume'）：宿主进程里的 SSH 会话可能已被回收，
-  // 所以挂载后如果本地记着的服务器不是 connected，就重新发一次 servers.connect。
-  const connectNow = useCallback((server, reason) => {
-    if (!server) return false
-    const current = (statesRef.current && statesRef.current[server.id]) || {}
-    const status = current.status || 'disconnected'
-    const busy = status === 'connected' || status === 'connecting' || status === 'authenticating' || status === 'retrying'
-    report(
-      'app',
-      reason === 'resume' ? '恢复会话：自动重连' : '选择服务器',
-      { serverId: server.id, name: server.name, status, autoConnect: !busy, reason }
-    )
-    if (busy) return false
-    // 先在本地判断凭据是否齐全，省掉一次必然失败的往返（仍允许用户手动连接）
-    const missingPassword = server.auth !== 'key' && !server.passwordSet
-    const missingKey = server.auth === 'key' && !server.keyPath && !server.hasStoredKey
-    if (missingPassword || missingKey) {
-      report('app', '自动连接被跳过（凭据未填写）', {
-        serverId: server.id,
-        auth: server.auth,
-        missingPassword,
-        missingKey
-      })
-      toastRef.current.warn(
-        '「' + (server.name || server.host) + '」还没有保存' + (missingKey ? '私钥路径' : '密码') + '，请先编辑服务器补全认证信息'
-      )
-      return false
-    }
-    // 乐观置为 connecting，UI 立刻进入连接中（随后 SSE 的 ssh 事件会校正）
-    const connectingStates = Object.assign({}, statesRef.current)
-    connectingStates[server.id] = Object.assign({}, connectingStates[server.id] || {}, {
-      status: 'connecting',
-      since: Date.now()
-    })
-    statesRef.current = connectingStates
-    setStates(connectingStates)
-    rpc('servers.connect', { id: server.id }).then(
-      (value) => {
-        report('app', '已发起自动连接', { serverId: server.id, state: value && value.state && value.state.status })
-      },
-      (error) => {
-        report('app', '自动连接失败', { serverId: server.id, message: errorText(error), code: error && error.code })
-        toastRef.current.error('连接「' + (server.name || server.host) + '」失败：' + errorText(error))
-        if (!statesRef.current[server.id]) return
-        const failedStates = Object.assign({}, statesRef.current)
-        failedStates[server.id] = Object.assign({}, failedStates[server.id], {
-          status: 'error',
-          since: Date.now(),
-          error: { code: (error && error.code) || 'internal', message: errorText(error) }
-        })
-        statesRef.current = failedStates
-        setStates(failedStates)
-      }
-    )
-    return true
-  }, [])
-
   // 记住选中的服务器：独立窗口（standalone）不写，避免把 popout 的服务器写回主窗口。
   const rememberSelected = useCallback((id) => {
     if (standaloneRef.current) return
     writeStored(SELECTED_KEY, id == null ? '' : id)
   }, [])
 
-  // 选择服务器 = 记住选择 + 收起抽屉 + 立刻连接
+  // 选择服务器只切换视图；连接须由用户主动发起。
   const selectServer = useCallback(
     (server) => {
       if (!server) return
       setSelectedId(server.id)
       rememberSelected(server.id)
-      // 选中即收起抽屉：主区直接进入连接/工作台
       setServersOpen(false)
-      connectNow(server, 'select')
     },
-    [connectNow, rememberSelected]
+    [rememberSelected]
   )
-
-  // 切走再切回：selectedId 还在（localStorage 恢复的，或 popout 指定的），但会话没连上 → 自动重连一次。
-  // 每个 selectedId 在本次挂载只尝试一次，失败不循环（SSE 会给出 error 状态，用户可手动重试）。
-  const autoConnectRef = useRef(null)
-  useEffect(() => {
-    if (loading || !selectedId) return
-    if (autoConnectRef.current === selectedId) return
-    const server = servers.find((item) => item.id === selectedId)
-    if (!server) return
-    const current = (statesRef.current && statesRef.current[selectedId]) || {}
-    const status = current.status || 'disconnected'
-    autoConnectRef.current = selectedId
-    if (status === 'connected' || status === 'connecting' || status === 'authenticating' || status === 'retrying') {
-      report('app', '恢复会话：连接仍在，无需重连', { serverId: selectedId, status })
-      return
-    }
-    connectNow(server, 'resume')
-  }, [loading, servers, selectedId, connectNow])
 
   // 空态里的主按钮：开抽屉 + 直接弹新建对话框
   const openCreateServer = useCallback(() => {
@@ -761,10 +694,10 @@ export function App(props) {
 
   const hostkeyNode = hostkeyRequest
     ? e(HostKeyDialog, {
-        key: 'hostkey-' + hostkeyRequest.serverId,
+        key: 'hostkey-' + (hostkeyRequest.scope || 'ui') + '-' + hostkeyRequest.serverId,
         request: hostkeyRequest,
         serverName: (servers.find((item) => item.id === hostkeyRequest.serverId) || {}).name || '',
-        onDone: () => setHostkeyRequest(null),
+        onDone: () => setHostkeyRequests(current => updatePending(current, hostkeyRequest, false)),
         onToast: toast
       })
     : null
@@ -774,12 +707,12 @@ export function App(props) {
         key: 'auth-' + authRequest.requestId,
         request: authRequest,
         serverName: (servers.find((item) => item.id === authRequest.serverId) || {}).name || '',
-        onDone: () => setAuthRequest(null),
+        onDone: () => setAuthRequests(current => updatePending(current, authRequest, false)),
         onToast: toast
       })
     : null
 
-  // 首页「添加服务器」直接弹出的新建对话框（保存后立即选中 → 自动连接）
+  // 首页「添加服务器」保存后选中，但不自动连接。
   const createNode = createOpen
     ? e(ServerDialog, {
         key: 'create-server',
@@ -877,7 +810,7 @@ export function App(props) {
       e(Empty, {
         icon: 'terminal',
         title: '选择一个服务器开始',
-        hint: '从左下「服务器」里点一台即可直接连接。连接成功后这里是终端工作台，左侧可以浏览远程文件。'
+        hint: '从左下「服务器」里选择一台，再点击连接。连接成功后这里是终端工作台，左侧可以浏览远程文件。'
       }),
       e(
         'div',

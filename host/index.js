@@ -21261,8 +21261,9 @@ function createServers(hub, services) {
     const target = servers.find((item) => item.id === id2);
     if (!target) return { ok: true };
     try {
-      const manager = hub.services && hub.services.ssh;
-      if (manager) manager.disconnect(id2);
+      for (const manager of [hub.services?.ssh, hub.services?.aiSsh]) {
+        if (manager) manager.disconnect(id2);
+      }
     } catch (error) {
       hub.log("warn", "删除服务器前断开失败（继续删除）：" + String(error && error.message || error));
     }
@@ -21312,29 +21313,35 @@ function createServers(hub, services) {
   const states = () => {
     const manager = ssh();
     const statesMap = typeof manager.listStates === "function" ? manager.listStates() : {};
+    const ai = hub.services.aiSsh;
     return {
       states: statesMap,
       pendings: {
-        hostkeys: typeof manager.listPendingHostkeys === "function" ? manager.listPendingHostkeys() : [],
-        auths: typeof manager.listPendingAuths === "function" ? manager.listPendingAuths() : []
+        hostkeys: [...manager.listPendingHostkeys(), ...ai ? ai.listPendingHostkeys().map((item) => ({ ...item, scope: "ai" })) : []],
+        auths: [...manager.listPendingAuths(), ...ai ? ai.listPendingAuths().map((item) => ({ ...item, scope: "ai" })) : []]
       }
     };
   };
   const answerHostKey = (payload) => {
-    const manager = ssh();
+    const manager = payload?.scope === "ai" ? hub.services.aiSsh : ssh();
+    if (!manager) throw hub.fail("internal", "AI SSH 模块未就绪");
     const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
     if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
-    const result = manager.answerHostKey(serverId2, !!payload.accept, !!payload.remember);
+    const result = manager.answerHostKey(serverId2, !!payload.accept, !!payload.remember, payload.requestId);
     return { state: result && result.state ? result.state : manager.getState(serverId2) };
   };
   const answerAuth = (payload) => {
-    const manager = ssh();
+    const manager = payload?.scope === "ai" ? hub.services.aiSsh : ssh();
+    if (!manager) throw hub.fail("internal", "AI SSH 模块未就绪");
     const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
     const requestId = payload && typeof payload.requestId === "string" ? payload.requestId.trim() : "";
     if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
     if (!requestId) throw hub.fail("input/invalid", "缺少 requestId");
-    const responses = Array.isArray(payload.responses) ? payload.responses.map((item) => String(item ?? "")) : [];
-    manager.answerAuth(serverId2, requestId, responses);
+    if (payload.cancel === true) manager.cancelAuth(serverId2, requestId);
+    else {
+      const responses = Array.isArray(payload.responses) ? payload.responses.map((item) => String(item ?? "")) : [];
+      manager.answerAuth(serverId2, requestId, responses);
+    }
     return { ok: true };
   };
   const openTerminal = async (payload) => {
@@ -21928,6 +21935,7 @@ function createSshManager(hub, services) {
       out.push({
         serverId: session.serverId,
         pending: {
+          requestId: pending.requestId,
           host: pending.host,
           port: pending.port,
           algo: pending.algo,
@@ -21957,6 +21965,7 @@ function createSshManager(hub, services) {
   function requestHostKeyDecision(session, info, verify) {
     if (session.pendingHostKey) settlePendingHostKey(session, false);
     const pending = {
+      requestId: hub.newId("hostkey"),
       host: info.host,
       port: info.port,
       algo: info.algo,
@@ -21972,6 +21981,7 @@ function createSshManager(hub, services) {
       type: "hostkey",
       serverId: session.serverId,
       pending: {
+        requestId: pending.requestId,
         host: pending.host,
         port: pending.port,
         algo: pending.algo,
@@ -21996,7 +22006,7 @@ function createSshManager(hub, services) {
       } catch {
       }
       emitState(session);
-      hub.emit({ type: "hostkey", serverId: session.serverId, pending: null });
+      hub.emit({ type: "hostkey", serverId: session.serverId, requestId: pending.requestId, pending: null });
     }, HOSTKEY_TIMEOUT);
     if (pending.timer.unref) pending.timer.unref();
   }
@@ -22011,13 +22021,13 @@ function createSshManager(hub, services) {
       hub.log("warn", "hostVerifier 回调抛错：" + messageOf(error));
     }
     emitState(session);
-    hub.emit({ type: "hostkey", serverId: session.serverId, pending: null });
+    hub.emit({ type: "hostkey", serverId: session.serverId, requestId: pending.requestId, pending: null });
     return true;
   }
-  function answerHostKey(serverId2, accept, remember) {
+  function answerHostKey(serverId2, accept, remember, requestId) {
     const session = sessions.get(serverId2);
     const pending = session && session.pendingHostKey;
-    if (!session || !pending) {
+    if (!session || !pending || !requestId || pending.requestId !== requestId) {
       throw hub.fail("input/invalid", "当前没有等待确认的主机指纹", { serverId: serverId2 });
     }
     if (accept) {
@@ -22049,7 +22059,7 @@ function createSshManager(hub, services) {
       hub.log("warn", "hostVerifier 回调抛错：" + messageOf(error));
     }
     emitState(session);
-    hub.emit({ type: "hostkey", serverId: serverId2, pending: null });
+    hub.emit({ type: "hostkey", serverId: serverId2, requestId: pending.requestId, pending: null });
     hub.emit({
       type: "toast",
       level: accept ? "info" : "warn",
@@ -22155,6 +22165,13 @@ function createSshManager(hub, services) {
       hub.log("warn", "keyboard-interactive 回填失败：" + messageOf(error));
     }
     return true;
+  }
+  function cancelAuth(serverId2, requestId) {
+    const session = sessions.get(serverId2);
+    if (!session?.pendingAuth || session.pendingAuth.requestId !== requestId) {
+      throw hub.fail("input/invalid", "没有等待中的认证请求", { serverId: serverId2, requestId });
+    }
+    finishPendingAuth(session, false);
   }
   function answerAuth(serverId2, requestId, responses) {
     const session = sessions.get(serverId2);
@@ -23123,12 +23140,20 @@ function createSshManager(hub, services) {
     closeTerminal,
     answerHostKey,
     answerAuth,
+    cancelAuth,
     onStateChange
   };
   return manager;
 }
 function install5(hub, services) {
   services.ssh = createSshManager(hub, services);
+  const aiHub = Object.create(hub);
+  aiHub.emit = (event) => {
+    if (event.type === "hostkey" || event.type === "auth" || event.type === "auth-done") {
+      hub.emit({ ...event, scope: "ai" });
+    }
+  };
+  services.aiSsh = createSshManager(aiHub, services);
   hub.log("info", "ssh 模块就绪（readyTimeout=" + READY_TIMEOUT + "ms, keepalive=" + KEEPALIVE_INTERVAL + "ms）");
 }
 
@@ -26618,7 +26643,7 @@ function install12(hub, services) {
 }
 
 // lib/ai-tools.js
-var names = /* @__PURE__ */ new Set(["ssh_connect", "ssh_exec"]);
+var names = /* @__PURE__ */ new Set(["ssh_connect", "ssh_disconnect", "ssh_exec"]);
 var output = {
   schema: { type: "object", additionalProperties: true },
   render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -26629,11 +26654,11 @@ function registerAiTools(ctx, hub) {
   const definitions = [
     {
       name: "ssh_list_servers",
-      description: "List saved remote SSH servers and connection status, without credentials.",
+      description: "List saved remote SSH servers and AI connection status, without credentials. AI connections are separate from the SSH workspace.",
       parameters: params({}),
       output,
       async execute() {
-        return { servers: loadServers(hub.services.store).map((record) => ({ ...buildServerView(record), state: hub.services.ssh.getState(record.id) })) };
+        return { servers: loadServers(hub.services.store).map((record) => ({ ...buildServerView(record), state: hub.services.aiSsh.getState(record.id) })) };
       }
     },
     {
@@ -26642,7 +26667,16 @@ function registerAiTools(ctx, hub) {
       parameters: params({ serverId }, ["serverId"]),
       output,
       async execute(args) {
-        return { serverId: args.serverId, state: hub.services.ssh.connect(args.serverId) };
+        return { serverId: args.serverId, state: hub.services.aiSsh.connect(args.serverId) };
+      }
+    },
+    {
+      name: "ssh_disconnect",
+      description: "Disconnect the AI SSH connection and stop its automatic retries without affecting the SSH workspace connection.",
+      parameters: params({ serverId }, ["serverId"]),
+      output,
+      async execute(args) {
+        return { serverId: args.serverId, state: hub.services.aiSsh.disconnect(args.serverId) };
       }
     },
     {
@@ -26653,8 +26687,8 @@ function registerAiTools(ctx, hub) {
       timeoutMs: 125e3,
       async execute(args, exec) {
         if (typeof args.command !== "string" || !args.command.trim()) throw new Error("command must not be empty");
-        if (hub.services.ssh.getState(args.serverId).status !== "connected") throw new Error("Server is not connected; check ssh_list_servers and finish any host key or authentication prompt in the SSH workspace.");
-        return hub.services.ssh.exec(args.serverId, args.command, exec.signal);
+        if (hub.services.aiSsh.getState(args.serverId).status !== "connected") throw new Error("Server is not connected; check ssh_list_servers and finish any host key or authentication prompt in the SSH workspace.");
+        return hub.services.aiSsh.exec(args.serverId, args.command, exec.signal);
       }
     }
   ];
@@ -26664,7 +26698,7 @@ function registerAiTools(ctx, hub) {
     disposers.push(ctx.on("tools/pre-execute", async (exec, next) => {
       const decision = await next();
       if (decision.kind !== "allow" || !names.has(exec.name)) return decision;
-      return { kind: "ask", reason: exec.name === "ssh_exec" ? "Remote SSH command execution is not confined by the local sandbox." : "Connect to a remote SSH server." };
+      return { kind: "ask", reason: exec.name === "ssh_exec" ? "Remote SSH command execution is not confined by the local sandbox." : exec.name === "ssh_disconnect" ? "Disconnect the AI SSH connection." : "Connect to a remote SSH server." };
     }));
   } catch (error) {
     for (const dispose of disposers.reverse()) dispose();

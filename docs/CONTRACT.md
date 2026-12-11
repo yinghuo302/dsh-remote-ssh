@@ -124,9 +124,9 @@ hub.now()  hub.newId(prefix)  hub.streamCount()  hub.services
 | `servers.disconnect` | `{ id }` | `{ state }` |
 | `servers.reconnect` | `{ id }` | `{ state }` |
 | `servers.stopRetry` | `{ id }` | `{ state }` |
-| `ssh.states` | — | `{ states: Record<serverId,SshState>, pendings:{hostkeys:[],auths:[]} }` |
-| `hostkey.answer` | `{ serverId, accept:boolean, remember:boolean }` | `{ state }` |
-| `auth.answer` | `{ serverId, requestId, responses:string[] }` | `{ ok:true }` |
+| `ssh.states` | — | `{ states: Record<serverId,SshState>, pendings:{hostkeys:[],auths:[]} }`；states 为 UI 连接，AI 确认请求带 `scope:'ai'` |
+| `hostkey.answer` | `{ serverId, scope?:'ai', requestId, accept:boolean, remember:boolean }` | `{ state }`；requestId 必须匹配当前指纹挑战 |
+| `auth.answer` | `{ serverId, scope?:'ai', requestId, responses?:string[], cancel?:boolean }` | `{ ok:true }`；cancel 终止该认证请求 |
 | `ssh.openTerminal` | `{ serverId, cols, rows, cwd? }` | `{ terminalId, cwd, home }` |
 | `ssh.input` | `{ terminalId, data:<base64> }` | `{ ok:true }` |
 | `ssh.resize` | `{ terminalId, cols, rows }` | `{ ok:true }` |

@@ -118,10 +118,10 @@ const waitConnected = async (serverId, timeoutMs = 20000) => {
     const state = (value.states || {})[serverId]
     if (state && state.status === 'connected') return state
     if (state && state.status === 'error') throw new Error('连接失败：' + JSON.stringify(state.error || state))
-    const pendingHostKey = (value.pendings && value.pendings.hostkeys || []).some((item) => item.serverId === serverId)
+    const pendingHostKey = (value.pendings && value.pendings.hostkeys || []).find((item) => item.serverId === serverId && item.scope !== 'ai')
     if (pendingHostKey) {
       tofu = true
-      await rpc('hostkey.answer', { serverId, accept: true, remember: true })
+      await rpc('hostkey.answer', { serverId, requestId: pendingHostKey.pending.requestId, accept: true, remember: true })
     }
     await new Promise((done) => setTimeout(done, 120))
   }
