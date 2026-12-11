@@ -1,4 +1,4 @@
-// dsh-remote-ssh 1.2.0 — 宿主 bundle，由 scripts/build-host.mjs 生成，请勿手改。
+// dsh-remote-ssh 1.2.1-dev.1 — 宿主 bundle，由 scripts/build-host.mjs 生成，请勿手改。
 import { createRequire as __dshRemoteSshCreateRequire } from 'node:module';
 import { fileURLToPath as __dshRemoteSshFileURLToPath } from 'node:url';
 import { dirname as __dshRemoteSshDirname } from 'node:path';
@@ -21261,6 +21261,7 @@ function createServers(hub, services) {
     const target = servers.find((item) => item.id === id2);
     if (!target) return { ok: true };
     try {
+      if (hub.services?.uiSessions) hub.services.uiSessions.closeServer(id2);
       for (const manager of [hub.services?.ssh, hub.services?.aiSsh]) {
         if (manager) manager.disconnect(id2);
       }
@@ -21314,11 +21315,13 @@ function createServers(hub, services) {
     const manager = ssh();
     const statesMap = typeof manager.listStates === "function" ? manager.listStates() : {};
     const ai = hub.services.aiSsh;
+    const uiSessions = hub.services.uiSessions?.list() || [];
     return {
       states: statesMap,
+      uiSessions,
       pendings: {
-        hostkeys: [...manager.listPendingHostkeys(), ...ai ? ai.listPendingHostkeys().map((item) => ({ ...item, scope: "ai" })) : []],
-        auths: [...manager.listPendingAuths(), ...ai ? ai.listPendingAuths().map((item) => ({ ...item, scope: "ai" })) : []]
+        hostkeys: [...manager.listPendingHostkeys(), ...ai ? ai.listPendingHostkeys().map((item) => ({ ...item, scope: "ai" })) : [], ...uiSessions.flatMap((session) => session.hostkeys.map((item) => ({ ...item, scope: "ui-session", connectionId: session.connectionId })))],
+        auths: [...manager.listPendingAuths(), ...ai ? ai.listPendingAuths().map((item) => ({ ...item, scope: "ai" })) : [], ...uiSessions.flatMap((session) => session.auths.map((item) => ({ ...item, scope: "ui-session", connectionId: session.connectionId })))]
       }
     };
   };
@@ -22635,7 +22638,7 @@ function createSshManager(hub, services) {
       { serverId: serverId2, status: session.status }
     );
   }
-  async function deriveHome(session) {
+  async function deriveHome(session, allowSftp = false) {
     const cached = homeCache.get(session.serverId);
     if (cached) return cached;
     if (!session.connected || !session.client) return null;
@@ -22646,7 +22649,7 @@ function createSshManager(hub, services) {
       if (text && text.startsWith("/")) home = text;
     } catch {
     }
-    if (!home) {
+    if (!home && allowSftp) {
       try {
         const raw = await ensureSftp(session);
         home = await new Promise((resolve3, reject) => {
@@ -22669,7 +22672,7 @@ function createSshManager(hub, services) {
     const session = sessions.get(serverId2);
     if (ready.home) return ready.home;
     if (!session) return null;
-    return deriveHome(session);
+    return deriveHome(session, true);
   }
   function attachSftpClose(session, raw) {
     const invalidate = () => {
@@ -23157,6 +23160,110 @@ function install5(hub, services) {
   hub.log("info", "ssh 模块就绪（readyTimeout=" + READY_TIMEOUT + "ms, keepalive=" + KEEPALIVE_INTERVAL + "ms）");
 }
 
+// lib/ui-sessions.js
+var ui_sessions_exports = {};
+__export(ui_sessions_exports, {
+  createUiSessions: () => createUiSessions,
+  install: () => install6
+});
+function createUiSessions(hub, services, createManager = createSshManager) {
+  const sessions = /* @__PURE__ */ new Map();
+  function get(connectionId) {
+    const entry = sessions.get(connectionId);
+    if (!entry) throw hub.fail("input/invalid", "SSH 会话不存在或已关闭", { connectionId });
+    return entry;
+  }
+  function create(serverId2) {
+    const connectionId = hub.newId("ssh");
+    let dispose2 = () => {
+    };
+    const isolated = Object.create(hub);
+    isolated.onDispose = (fn) => {
+      dispose2 = fn;
+    };
+    isolated.emit = (event) => hub.emit({ ...event, type: event.type === "ssh" ? "ui-session-state" : event.type, scope: "ui-session", connectionId });
+    const manager = createManager(isolated, services);
+    const entry = { connectionId, serverId: serverId2, manager, dispose: dispose2 };
+    sessions.set(connectionId, entry);
+    try {
+      const state = manager.connect(serverId2);
+      return { connectionId, serverId: serverId2, state };
+    } catch (error) {
+      sessions.delete(connectionId);
+      dispose2();
+      throw error;
+    }
+  }
+  function close(connectionId) {
+    const entry = get(connectionId);
+    sessions.delete(connectionId);
+    entry.manager.disconnect(entry.serverId);
+    entry.dispose();
+    hub.emit({ type: "ui-session-closed", scope: "ui-session", connectionId, serverId: entry.serverId });
+    return { ok: true };
+  }
+  function list() {
+    return Array.from(sessions.values(), (entry) => ({
+      connectionId: entry.connectionId,
+      serverId: entry.serverId,
+      state: entry.manager.getState(entry.serverId),
+      hostkeys: entry.manager.listPendingHostkeys(),
+      auths: entry.manager.listPendingAuths()
+    }));
+  }
+  function closeServer(serverId2) {
+    for (const entry of [...sessions.values()]) if (entry.serverId === serverId2) close(entry.connectionId);
+  }
+  function dispose() {
+    for (const id2 of [...sessions.keys()]) close(id2);
+  }
+  hub.onDispose(dispose);
+  return { create, get, close, list, closeServer };
+}
+function install6(hub, services) {
+  const pool = createUiSessions(hub, services);
+  services.uiSessions = pool;
+  hub.rpc("ui.session.create", (payload) => pool.create(payload && payload.serverId));
+  hub.rpc("ui.session.list", () => ({ sessions: pool.list() }));
+  hub.rpc("ui.session.close", (payload) => pool.close(payload && payload.connectionId));
+  for (const [name2, operation] of [["connect", "connect"], ["reconnect", "reconnect"], ["stopRetry", "stopRetry"]]) {
+    hub.rpc("ui.session." + name2, (payload) => {
+      const entry = pool.get(payload && payload.connectionId);
+      return { state: entry.manager[operation](entry.serverId) };
+    });
+  }
+  hub.rpc("ui.session.hostkey", (payload) => {
+    const entry = pool.get(payload && payload.connectionId);
+    return entry.manager.answerHostKey(entry.serverId, !!payload.accept, !!payload.remember, payload.requestId);
+  });
+  hub.rpc("ui.session.auth", (payload) => {
+    const entry = pool.get(payload && payload.connectionId);
+    if (payload.cancel) entry.manager.cancelAuth(entry.serverId, payload.requestId);
+    else entry.manager.answerAuth(entry.serverId, payload.requestId, payload.responses || []);
+    return { ok: true };
+  });
+  hub.rpc("ui.session.openTerminal", async (payload) => {
+    const entry = pool.get(payload && payload.connectionId);
+    const handle = await entry.manager.openShell(entry.serverId, payload);
+    try {
+      pool.get(entry.connectionId);
+    } catch (error) {
+      handle.close();
+      throw error;
+    }
+    return { terminalId: handle.id, cwd: handle.cwd || null, home: handle.home || null };
+  });
+  for (const [endpoint, method] of [["input", "writeTerminal"], ["resize", "resizeTerminal"], ["closeTerminal", "closeTerminal"]]) {
+    hub.rpc("ui.session." + endpoint, (payload) => {
+      const entry = pool.get(payload && payload.connectionId);
+      if (endpoint === "input") entry.manager[method](payload.terminalId, Buffer.from(String(payload.data || ""), "base64"));
+      else if (endpoint === "resize") entry.manager[method](payload.terminalId, payload.cols, payload.rows);
+      else entry.manager[method](payload.terminalId);
+      return { ok: true };
+    });
+  }
+}
+
 // lib/sftp.js
 var sftp_exports = {};
 __export(sftp_exports, {
@@ -23164,7 +23271,7 @@ __export(sftp_exports, {
   abortServerStreams: () => abortServerStreams,
   baseNameRemote: () => baseNameRemote,
   ensureRemoteDir: () => ensureRemoteDir,
-  install: () => install6,
+  install: () => install7,
   joinRemote: () => joinRemote,
   mapFsError: () => mapFsError,
   normalizeRemote: () => normalizeRemote,
@@ -23523,10 +23630,15 @@ function streamContextCount(serverId2) {
   const set = STREAM_CONTEXTS.get(serverId2);
   return set ? set.size : 0;
 }
-async function withStreamSftp(services, serverId2, fn, pathHint) {
-  const ssh = sshTransport(services);
+async function withStreamSftp(services, serverId2, fn, pathHint, connectionId) {
+  const entry = connectionId ? services.uiSessions?.get(connectionId) : null;
+  if (connectionId && (!entry || entry.serverId !== serverId2)) throw fail("input/invalid", "SSH 会话与服务器不匹配");
+  const ssh = entry ? entry.manager : sshTransport(services);
   installStateHook(services);
-  const context = createAbortContext(serverId2);
+  const context = createAbortContext(connectionId || serverId2);
+  const off = entry && ssh.onStateChange((_id, state) => {
+    if (DISCONNECTED_STATUSES.has(state?.status)) context.abort("SSH 会话已断开");
+  });
   try {
     if (typeof ssh.acquireSftp === "function") {
       const lease = await ssh.acquireSftp(serverId2);
@@ -23548,10 +23660,11 @@ async function withStreamSftp(services, serverId2, fn, pathHint) {
   } catch (error) {
     throw mapFsError(error, pathHint);
   } finally {
+    if (off) off();
     context.dispose();
   }
 }
-function install6(hub, services) {
+function install7(hub, services) {
   HUB = hub;
   services.sftp = services.sftp || {
     wrapSftp,
@@ -23584,10 +23697,11 @@ var files_exports = {};
 __export(files_exports, {
   fileExtOf: () => fileExtOf,
   fileKindOf: () => fileKindOf,
-  install: () => install7,
+  install: () => install8,
   modeString: () => modeString,
   revisionOf: () => revisionOf
 });
+import { AsyncLocalStorage } from "node:async_hooks";
 var MAX_TEXT_BYTES = 5 * 1024 * 1024;
 var SEARCH_MAX_RESULTS = 500;
 var SEARCH_MAX_SCAN = 3e4;
@@ -23914,7 +24028,24 @@ function protectedReason(path3, home) {
   if (normalized === "~" || normalized === normalizeRemote(home || "")) return "拒绝删除主目录";
   return "";
 }
-function install7(hub, services) {
+function install8(hub, services) {
+  const scope = new AsyncLocalStorage();
+  const sourceServices = services;
+  services = new Proxy(sourceServices, {
+    get(target, key) {
+      return key === "ssh" ? scope.getStore() || target.ssh : target[key];
+    }
+  });
+  const originalHub = hub;
+  hub = Object.create(originalHub);
+  hub.rpc = (name2, handler) => {
+    originalHub.rpc(name2, handler);
+    originalHub.rpc("ui.session." + name2, (payload, req) => {
+      const entry = sourceServices.uiSessions?.get(payload?.connectionId);
+      if (!entry || entry.serverId !== payload.serverId) throw fail("input/invalid", "SSH 会话与服务器不匹配");
+      return scope.run(entry.manager, () => handler(payload, req));
+    });
+  };
   hub.rpc("files.home", async (payload) => {
     const serverId2 = requireServerId2(payload);
     const home = await resolveHome(services, serverId2);
@@ -24323,7 +24454,7 @@ var dialog_exports = {};
 __export(dialog_exports, {
   buildFilter: () => buildFilter,
   dialogInternals: () => dialogInternals,
-  install: () => install8
+  install: () => install9
 });
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -24582,7 +24713,7 @@ function scriptPickDirectory({ title }) {
     "$dialog.Dispose()"
   ].join("\r\n");
 }
-function install8(hub, services) {
+function install9(hub, services) {
   void services;
   hub.rpc("dialog.saveFile", async (payload = {}) => {
     ensureWindows();
@@ -24724,7 +24855,7 @@ var dialogInternals = {
 // lib/transfers.js
 var transfers_exports = {};
 __export(transfers_exports, {
-  install: () => install9
+  install: () => install10
 });
 import fs from "node:fs";
 import path from "node:path";
@@ -24807,6 +24938,7 @@ function snapshotOf(transfer) {
     id: transfer.id,
     kind: transfer.kind,
     serverId: transfer.serverId,
+    connectionId: transfer.connectionId || null,
     status: transfer.status,
     paused: !!transfer.paused,
     total: items.length,
@@ -24927,6 +25059,7 @@ function normalizeHistory(raw) {
     id: id2,
     kind: raw.kind === "download" ? "download" : "upload",
     serverId: String(raw.serverId || ""),
+    connectionId: typeof raw.connectionId === "string" ? raw.connectionId : null,
     status,
     items,
     totalBytes: numberOr(raw.totalBytes, items.reduce((sum, item) => sum + item.size, 0)),
@@ -24973,6 +25106,7 @@ function createTransfer(base) {
     id: base.id,
     kind: base.kind,
     serverId: base.serverId,
+    connectionId: base.connectionId || null,
     status: "running",
     items: base.items,
     totalBytes: numberOr(base.totalBytes, base.items.reduce((sum, item) => sum + item.size, 0)),
@@ -25107,7 +25241,8 @@ async function uploadItem(transfer, item, req, res) {
           throw error;
         }
       },
-      remotePath
+      remotePath,
+      transfer.connectionId
     );
     if (cancelled || transfer.status === "cancelled") {
       throw fail("transfer/unknown", "传输已取消", { transferId: transfer.id, index: item.index });
@@ -25308,7 +25443,8 @@ async function downloadItem(transfer, item, req, res) {
         }
         await pipeline(readable, counter, res);
       },
-      remotePath
+      remotePath,
+      transfer.connectionId
     );
     if (cancelled || transfer.status === "cancelled") {
       throw fail("transfer/unknown", "传输已取消", { transferId: transfer.id, index: item.index });
@@ -25427,7 +25563,7 @@ async function walkRemoteDir(sftp, dir, relBase, depth, out) {
     if (out.length > MAX_DOWNLOAD_FILES) return;
   }
 }
-function install9(hub, services) {
+function install10(hub, services) {
   HUB2 = hub;
   SERVICES = services;
   throttleProgress = createThrottle(PROGRESS_INTERVAL_MS);
@@ -25488,7 +25624,8 @@ function install9(hub, services) {
           });
         }
       },
-      destDir
+      destDir,
+      payload.connectionId
     );
     if (checkConflicts && conflicts.length) {
       return { conflicts, destDir };
@@ -25497,6 +25634,7 @@ function install9(hub, services) {
       id: hub.newId("upl"),
       kind: "upload",
       serverId: serverId2,
+      connectionId: payload.connectionId,
       items: planned.map((entry, index) => ({
         index,
         name: entry.name,
@@ -25564,13 +25702,15 @@ function install9(hub, services) {
           }
         }
       },
-      paths[0]
+      paths[0],
+      payload.connectionId
     );
     if (collected.length === 0) throw fail("input/invalid", "没有可下载的文件");
     const transfer = createTransfer({
       id: hub.newId("dl"),
       kind: "download",
       serverId: serverId2,
+      connectionId: payload.connectionId,
       items: collected.map((entry, index) => ({
         index,
         name: entry.name,
@@ -25740,7 +25880,7 @@ function formatBytes(bytes) {
 // lib/media.js
 var media_exports = {};
 __export(media_exports, {
-  install: () => install10,
+  install: () => install11,
   parseRange: () => parseRange
 });
 import fs2 from "node:fs";
@@ -26094,6 +26234,12 @@ function schedulePrune() {
   });
 }
 async function serveMedia(req, res, url, serverId2, remotePath) {
+  const connectionId = url.searchParams.get("connectionId") || null;
+  if (connectionId) {
+    const entry = SERVICES2.uiSessions?.get(connectionId);
+    if (!entry || entry.serverId !== serverId2) throw fail("input/invalid", "SSH 会话与服务器不匹配");
+    if (entry.manager.getState(serverId2).status !== "connected") throw fail("ssh/not-connected", "SSH 会话未连接");
+  }
   const key = cacheKey(serverId2, remotePath);
   const files = cacheFiles(HUB3, key);
   const contentType = mediaType(remotePath);
@@ -26194,7 +26340,8 @@ async function serveMedia(req, res, url, serverId2, remotePath) {
       }
       await pipeline2(readable, res);
     },
-    remotePath
+    remotePath,
+    connectionId
   );
 }
 async function handleMedia(req, res) {
@@ -26233,7 +26380,7 @@ async function handleMedia(req, res) {
     sendJson(res, status, { ok: false, error: failure });
   }
 }
-function install10(hub, services) {
+function install11(hub, services) {
   HUB3 = hub;
   SERVICES2 = services;
   try {
@@ -26262,7 +26409,7 @@ __export(popout_exports, {
   POPOUT_PATH: () => POPOUT_PATH,
   createPopoutHandler: () => createPopoutHandler,
   ifNoneMatchHit: () => ifNoneMatchHit2,
-  install: () => install11,
+  install: () => install12,
   loadDiskAsset: () => loadDiskAsset,
   openInSystemBrowser: () => openInSystemBrowser,
   popoutInternals: () => popoutInternals
@@ -26422,7 +26569,7 @@ function createPopoutHandler(hub, options = {}) {
     }
   };
 }
-function install11(hub, services) {
+function install12(hub, services) {
   const handler = createPopoutHandler(hub);
   hub.route("exact", POPOUT_PATH, handler);
   hub.route("exact", POPOUT_JS_PATH, handler);
@@ -26458,7 +26605,7 @@ var popoutInternals = {
 var system_exports = {};
 __export(system_exports, {
   createSystem: () => createSystem,
-  install: () => install12,
+  install: () => install13,
   parseDf: () => parseDf,
   parseLoadavg: () => parseLoadavg,
   parseMeminfo: () => parseMeminfo,
@@ -26635,7 +26782,7 @@ function createSystem(hub, services) {
   };
   return { stats, drop };
 }
-function install12(hub, services) {
+function install13(hub, services) {
   const system = createSystem(hub, services);
   services.system = system;
   hub.rpc("system.stats", (payload) => system.stats(payload || {}));
@@ -26718,6 +26865,7 @@ var MODULES = [
   ["servers", servers_exports],
   ["quick", quick_exports],
   ["ssh", ssh_exports],
+  ["ui-sessions", ui_sessions_exports],
   ["sftp", sftp_exports],
   ["files", files_exports],
   ["dialog", dialog_exports],
