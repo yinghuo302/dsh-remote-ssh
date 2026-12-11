@@ -22314,9 +22314,12 @@ function createSshManager(hub, services) {
       return;
     }
     session.nextRetryAt = 0;
+    const pending = establish(session, record, true);
+    const generation = session.generation;
     try {
-      await establish(session, record, true);
+      await pending;
     } catch (error) {
+      if (session.generation !== generation) return;
       session.lastError = asHubError(error);
       if (!session.manualStop && !session.connected) scheduleRetry(session);
     }
@@ -22479,12 +22482,10 @@ function createSshManager(hub, services) {
     establish(session, record, isRetry).then(
       () => {
         if (session.readyPromise === readyPromise) session.readyPromise = null;
-        session.connecting = false;
         resolveReady();
       },
       (error) => {
         if (session.readyPromise === readyPromise) session.readyPromise = null;
-        session.connecting = false;
         rejectReady(error);
       }
     );
@@ -22527,6 +22528,7 @@ function createSshManager(hub, services) {
     if (!session) return getState(serverId2);
     session.manualStop = true;
     session.generation += 1;
+    if (session.handshake) session.handshake.settle(hub.fail("ssh/aborted", "SSH 连接已取消", { serverId: serverId2 }));
     clearRetry(session);
     settlePendingHostKey(session, false);
     finishPendingAuth(session, false);
@@ -22570,6 +22572,7 @@ function createSshManager(hub, services) {
     if (!session) return getState(serverId2);
     session.manualStop = true;
     session.generation += 1;
+    if (session.handshake) session.handshake.settle(hub.fail("ssh/aborted", "SSH 连接已取消", { serverId: serverId2 }));
     clearRetry(session);
     session.attempt = 0;
     session.nextRetryAt = 0;
@@ -22579,7 +22582,7 @@ function createSshManager(hub, services) {
     hub.emit({ type: "toast", level: "info", message: "已停止自动重连" });
     return stateOf(session);
   }
-  async function requireReady(serverId2) {
+  async function requireReady(serverId2, signal) {
     const session = sessions.get(serverId2);
     if (!session) {
       throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
@@ -22588,7 +22591,23 @@ function createSshManager(hub, services) {
       return { client: session.client, home: homeCache.get(serverId2) || session.home || null };
     }
     if (session.readyPromise && (session.status === "connecting" || session.status === "authenticating")) {
-      await session.readyPromise;
+      if (!signal) await session.readyPromise;
+      else await new Promise((resolve3, reject) => {
+        const abort = () => {
+          cleanup();
+          reject(hub.fail("ssh/aborted", "命令已取消", { serverId: serverId2 }));
+        };
+        const cleanup = () => signal.removeEventListener("abort", abort);
+        if (signal.aborted) return abort();
+        signal.addEventListener("abort", abort, { once: true });
+        session.readyPromise.then(() => {
+          cleanup();
+          resolve3();
+        }, (error) => {
+          cleanup();
+          reject(error);
+        });
+      });
       if (session.connected && session.client) {
         return { client: session.client, home: homeCache.get(serverId2) || session.home || null };
       }
@@ -22826,7 +22845,7 @@ function createSshManager(hub, services) {
   }
   async function exec(serverId2, command, signal) {
     if (signal?.aborted) throw hub.fail("ssh/aborted", "命令已取消", { serverId: serverId2 });
-    await requireReady(serverId2);
+    await requireReady(serverId2, signal);
     const session = sessions.get(serverId2);
     if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
     return execRaw(session, command, EXEC_TIMEOUT, signal);
@@ -23062,6 +23081,7 @@ function createSshManager(hub, services) {
     for (const session of sessions.values()) {
       session.manualStop = true;
       session.generation += 1;
+      if (session.handshake) session.handshake.settle(hub.fail("ssh/aborted", "SSH 插件已卸载", { serverId: session.serverId }));
       clearRetry(session);
       if (session.pendingHostKey && session.pendingHostKey.timer) clearTimeout(session.pendingHostKey.timer);
       if (session.pendingAuth && session.pendingAuth.timer) clearTimeout(session.pendingAuth.timer);

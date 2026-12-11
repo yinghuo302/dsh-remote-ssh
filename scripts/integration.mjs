@@ -312,6 +312,22 @@ try {
     return 'kind=' + hostPending.kind + ' sha256=' + hostSha.slice(0, 22) + '… state=' + state.status
   })
 
+  await step('2.reconnect', '握手中取消执行并断开后立即重新连接', async () => {
+    const controller = new AbortController()
+    const execution = services.ssh.exec(created.serverId, 'pwd', controller.signal)
+    controller.abort()
+    let aborted = false
+    try { await execution } catch (error) { aborted = error.code === 'ssh/aborted' }
+    expect(aborted, '等待握手期间执行可取消', aborted)
+    services.ssh.disconnect(created.serverId)
+    const from = events.length
+    const state = services.ssh.connect(created.serverId)
+    expect(state.status === 'connecting', '断开后可立即发起新连接', state)
+    const event = await waitEvent(item => item.type === 'hostkey' && item.serverId === created.serverId && !!item.pending, '重连后的主机指纹', { from })
+    expect(event.pending.sha256 === hostSha, '重连使用相同主机指纹', event.pending)
+    return '取消成功，重连等待指纹确认'
+  })
+
   // ═══ 3. hostkey.answer → accepted → connected ═════════════════════════════
   await step('3', 'hostkey.answer(accept+remember) → pending:null → connected', async () => {
     const from = events.length
