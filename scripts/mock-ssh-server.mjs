@@ -530,7 +530,7 @@ export async function startMockServer(options = {}) {
         const command = String((info && info.command) || '').trim()
         stats.commands.push(command)
         let output = ''
-        if (command === 'pwd') output = MOCK_HOME + '\n'
+        if (command === 'pwd') output = options.pwdOutput === undefined ? MOCK_HOME + '\n' : String(options.pwdOutput)
         else if (command.startsWith('uname')) output = 'Linux mock 6.0 x86_64\n'
         else if (command === 'echo $HOME') output = MOCK_HOME + '\n'
         else if (command.includes('@@df')) output = systemProbeOutput()

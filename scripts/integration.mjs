@@ -111,7 +111,7 @@ hub.emit = (event) => {
   origEmit(event) // 同时保留真实 SSE 广播路径（无连接时是空操作）
 }
 
-const MODULES = ['store', 'secrets', 'servers', 'quick', 'ssh', 'sftp', 'files', 'dialog', 'transfers', 'media', 'popout']
+const MODULES = ['store', 'secrets', 'servers', 'quick', 'ssh', 'ui-sessions', 'sftp', 'files', 'dialog', 'transfers', 'media', 'popout']
 const services = hub.services
 for (const name of MODULES) {
   const mod = await import('../lib/' + name + '.js')
@@ -307,6 +307,35 @@ try {
     return 'AI 指纹按作用域确认，UI 保持断开'
   })
 
+  await step('1.ui', '同服务器两个独立 SSH 会话', async () => {
+    const before = created.mock1.stats.auths
+    const one = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
+    const two = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
+    expect(one.connectionId !== two.connectionId, '连接标识不同', { one, two })
+    const pending = await waitUntil(async () => {
+      const value = (await rpcOk('ssh.states', {})).value
+      const matches = value.pendings.hostkeys.filter(item => item.scope === 'ui-session' && [one.connectionId, two.connectionId].includes(item.connectionId))
+      return matches.length === 2 ? matches : null
+    }, '两条独立指纹确认')
+    const p1 = pending.find(item => item.connectionId === one.connectionId)
+    const p2 = pending.find(item => item.connectionId === two.connectionId)
+    expect(p1.pending.requestId !== p2.pending.requestId, '指纹请求有独立标识', pending)
+    await rpcFail('ui.session.hostkey', { connectionId: one.connectionId, requestId: p2.pending.requestId, accept: true })
+    for (const [session, prompt] of [[one, p1], [two, p2]]) {
+      await rpcOk('ui.session.hostkey', { connectionId: session.connectionId, requestId: prompt.pending.requestId, accept: true, remember: false })
+    }
+    await Promise.all([one, two].map(item => services.uiSessions.get(item.connectionId).manager.requireReady(created.serverId)))
+    expect(created.mock1.stats.auths === before + 2, '两次独立 SSH 认证', created.mock1.stats.auths)
+    const shell = (await rpcOk('ui.session.openTerminal', { connectionId: two.connectionId, cols: 80, rows: 24 })).value
+    await rpcOk('ui.session.close', { connectionId: one.connectionId })
+    expect(services.uiSessions.get(two.connectionId).manager.getState(created.serverId).status === 'connected', '关闭一个会话不影响另一个', two)
+    await rpcOk('ui.session.input', { connectionId: two.connectionId, terminalId: shell.terminalId, data: Buffer.from('echo test\n').toString('base64') })
+    expect(created.mock1.stats.sftpSessions === 0, 'SSH 终端不自动打开 SFTP', created.mock1.stats.sftpSessions)
+    await rpcOk('ui.session.close', { connectionId: two.connectionId })
+    expect((await rpcOk('ui.session.list', {})).value.sessions.length === 0, '会话关闭后从连接池移除', null)
+    return '独立认证、指纹和关闭'
+  })
+
   // ═══ 2. servers.connect → hostkey pending ═════════════════════════════════
   await step('2', 'servers.connect → 事件层收到 hostkey pending', async () => {
     const from = events.length
@@ -406,6 +435,34 @@ try {
       expect((await serverState(created.serverId)).status === 'connected', '断开 AI 不影响 UI 连接', await serverState(created.serverId))
       return '独立认证、执行与断开均不影响 UI'
     } finally { dispose() }
+  })
+
+  await step('4.files', '文件操作绑定指定 SSH 会话', async () => {
+    const one = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
+    const two = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
+    await Promise.all([one, two].map(item => services.uiSessions.get(item.connectionId).manager.requireReady(created.serverId)))
+    const before = created.mock1.stats.sftpSessions
+    const files = (await rpcOk('ui.session.files.list', { connectionId: two.connectionId, serverId: created.serverId, path: MOCK_HOME })).value
+    expect(files.entries.some(item => item.name === 'hello.txt'), '指定会话列出远程目录', files)
+    expect(created.mock1.stats.sftpSessions === before + 1, '仅所选会话打开 SFTP', created.mock1.stats.sftpSessions)
+    const both = await Promise.all([one, two].map(item => rpcOk('ui.session.files.list', { connectionId: item.connectionId, serverId: created.serverId, path: MOCK_HOME })))
+    expect(both.every(item => item.value.entries.length > 0), '并行文件请求分别绑定各自会话', both)
+    expect(created.mock1.stats.sftpSessions === before + 2, '各会话独立打开 SFTP', created.mock1.stats.sftpSessions)
+    await rpcFail('ui.session.files.list', { connectionId: one.connectionId, serverId: 'not-the-server', path: MOCK_HOME })
+    const media = await httpCall({ path: '/dsh-remote-ssh/media?server=' + encodeURIComponent(created.serverId) + '&connectionId=' + encodeURIComponent(two.connectionId) + '&path=' + encodeURIComponent(MOCK_HOME + '/pic.bin'), headers: { Origin: ORIGIN } })
+    expect(media.status === 200 && media.body.length === 1024, '媒体预览使用指定会话', media.status)
+    const download = (await rpcOk('transfer.beginDownload', { connectionId: two.connectionId, serverId: created.serverId, paths: [MOCK_HOME + '/hello.txt'] })).value
+    await rpcOk('ui.session.close', { connectionId: one.connectionId })
+    const again = (await rpcOk('ui.session.files.list', { connectionId: two.connectionId, serverId: created.serverId, path: MOCK_HOME })).value
+    expect(again.entries.length > 0, '关闭其他会话不影响文件访问', again)
+    const streamed = await httpCall({ path: '/dsh-remote-ssh/download?t=' + encodeURIComponent(download.transferId) + '&i=0', headers: { Origin: ORIGIN } })
+    expect(streamed.status === 200 && streamed.text === 'hello world\n', '文件下载始终使用创建时的会话', streamed.status)
+    await waitUntil(async () => {
+      const list = (await rpcOk('transfer.list', {})).value.transfers
+      return list.some(item => item.id === download.transferId && item.status === 'done')
+    }, '下载任务完成')
+    await rpcOk('ui.session.close', { connectionId: two.connectionId })
+    return '会话绑定、目标检查与独立关闭正常'
   })
 
   // ═══ 5. 终端：openTerminal / input / closeTerminal ════════════════════════

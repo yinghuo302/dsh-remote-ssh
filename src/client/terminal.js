@@ -179,6 +179,10 @@ const paneByTerminalId = new Map() // terminalId -> paneKey
 const transcripts = new Map() // paneKey -> { chunks: Uint8Array[], bytes }
 const termHandlers = new Set()
 
+function terminalRpc(connectionId, operation, payload, options) {
+  return rpc(connectionId ? 'ui.session.' + operation : 'ssh.' + operation, connectionId ? { ...payload, connectionId } : payload, options)
+}
+
 // ── 打字延迟采样（onData 时间戳 → 同一字符回显写入 xterm 的时间戳）──────────
 const latency = { echo: [], rtt: [] }
 let echoSinceReport = 0
@@ -285,7 +289,7 @@ export function closeTerminalSession(paneKey) {
   if (!session) return
   if (session.terminalId) {
     paneByTerminalId.delete(session.terminalId)
-    rpc('ssh.closeTerminal', { terminalId: session.terminalId }).catch((error) => {
+    terminalRpc(session.connectionId, 'closeTerminal', { terminalId: session.terminalId }).catch((error) => {
       report('term', '关闭终端失败（可忽略）', { terminalId: session.terminalId, message: errorText(error) })
     })
   }
@@ -294,7 +298,7 @@ export function closeTerminalSession(paneKey) {
 /** 断开某个服务器的所有终端会话（断开连接时调用，避免复用失效 PTY）。 */
 export function markServerTerminalsDead(serverId) {
   sessions.forEach((session) => {
-    if (session.serverId === serverId) session.alive = false
+    if (session.serverId === serverId && !session.connectionId) session.alive = false
   })
 }
 
@@ -314,7 +318,7 @@ export function markServerTerminalsDead(serverId) {
  *   registerApi?   (api) => void，api = { insert(text), focus(), clear(), search(), fontSize(), isReady() }
  */
 export function TerminalPane(props) {
-  const { serverId, terminalId: attachedTerminalId, cwd, active, state, onStatus, onToast, onFontSize, registerApi } = props
+  const { serverId, connectionId, terminalId: attachedTerminalId, cwd, active, state, onStatus, onToast, onFontSize, registerApi } = props
   const paneKey = props.paneKey || attachedTerminalId || 'pane'
   const isActive = active !== false
 
@@ -426,7 +430,7 @@ export function TerminalPane(props) {
       if (pendingInputRef.current) flushInput()
     }
     inputFlightRef.current = true
-    rpc('ssh.input', { terminalId, data: encodeB64(bytes) }, { timeoutMs: INPUT_RPC_TIMEOUT_MS }).then(
+    terminalRpc(session.connectionId, 'input', { terminalId, data: encodeB64(bytes) }, { timeoutMs: INPUT_RPC_TIMEOUT_MS }).then(
       () => {
         pushSample(latency.rtt, nowMs() - startedAt)
         settle()
@@ -498,7 +502,7 @@ export function TerminalPane(props) {
     if (session.cols === term.cols && session.rows === term.rows) return
     session.cols = term.cols
     session.rows = term.rows
-    rpc('ssh.resize', { terminalId: session.terminalId, cols: term.cols, rows: term.rows }).catch((error) => {
+    terminalRpc(session.connectionId, 'resize', { terminalId: session.terminalId, cols: term.cols, rows: term.rows }).catch((error) => {
       report('term', '调整终端尺寸失败', { paneKey: paneKeyRef.current, message: errorText(error) })
     })
   }, [])
@@ -569,7 +573,7 @@ export function TerminalPane(props) {
       try {
         doFit()
         const size = computeSize()
-        const value = await rpc('ssh.openTerminal', {
+        const value = await terminalRpc(connectionId, 'openTerminal', {
           serverId,
           cols: size.cols,
           rows: size.rows,
@@ -578,13 +582,14 @@ export function TerminalPane(props) {
         const nextTerminalId = value && value.terminalId
         if (!nextTerminalId) throw new Error('宿主未返回 terminalId')
         if (disposedRef.current) {
-          rpc('ssh.closeTerminal', { terminalId: nextTerminalId }).catch(() => {})
+          terminalRpc(connectionId, 'closeTerminal', { terminalId: nextTerminalId }).catch(() => {})
           return
         }
         const reattached = !!(existing && existing.terminalId)
         sessions.set(key, {
           terminalId: nextTerminalId,
           serverId,
+          connectionId,
           alive: true,
           cols: size.cols,
           rows: size.rows,
@@ -630,7 +635,7 @@ export function TerminalPane(props) {
         openingRef.current = false
       }
     },
-    [computeSize, doFit, notify, serverId]
+    [computeSize, doFit, notify, serverId, connectionId]
   )
   openPtyRef.current = openPty
 
@@ -638,7 +643,7 @@ export function TerminalPane(props) {
     (terminalIdToCheck) => {
       const term = termRef.current
       if (!term) return
-      rpc('ssh.resize', { terminalId: terminalIdToCheck, cols: term.cols, rows: term.rows }).catch((error) => {
+      terminalRpc(connectionId, 'resize', { terminalId: terminalIdToCheck, cols: term.cols, rows: term.rows }).catch((error) => {
         report('term', '复用 PTY 失败，重开会话', {
           paneKey: paneKeyRef.current,
           terminalId: terminalIdToCheck,
@@ -650,7 +655,7 @@ export function TerminalPane(props) {
         openPtyRef.current({ force: true })
       })
     },
-    []
+    [connectionId]
   )
 
   const copySelection = useCallback(async () => {
@@ -864,12 +869,13 @@ export function TerminalPane(props) {
 
   const connectServer = useCallback(
     (endpoint, verb) => {
-      rpc(endpoint, { id: serverId }).catch((error) => {
+      const target = connectionId ? endpoint.replace('servers.', 'ui.session.') : endpoint
+      rpc(target, connectionId ? { connectionId } : { id: serverId }).catch((error) => {
         pushToast('error', verb + '失败：' + errorText(error))
         report('term', verb + '失败', { serverId, message: errorText(error), code: error && error.code })
       })
     },
-    [pushToast, serverId]
+    [pushToast, serverId, connectionId]
   )
 
   // 暴露给工作区（快捷命令填入、聚焦等）
@@ -907,7 +913,7 @@ export function TerminalPane(props) {
     const key = paneKeyRef.current
 
     if (attachedTerminalId && !sessions.get(key)) {
-      sessions.set(key, { terminalId: attachedTerminalId, serverId, alive: true, cols: 0, rows: 0, home: null, cwd: null })
+      sessions.set(key, { terminalId: attachedTerminalId, serverId, connectionId, alive: true, cols: 0, rows: 0, home: null, cwd: null })
       paneByTerminalId.set(attachedTerminalId, key)
     }
 

@@ -210,6 +210,7 @@ export function App(props) {
 
   const [servers, setServers] = useState([])
   const [states, setStates] = useState({})
+  const [uiSessions, setUiSessions] = useState({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [selectedId, setSelectedId] = useState(() =>
@@ -250,12 +251,14 @@ export function App(props) {
       listError = error
     }
     let stateMap = {}
+    let sessionList = []
     let pendings = null
     const pendingAtStart = pendingRevision.current
     const sshAtStart = sshRevision.current
     try {
       const stateValue = await rpc('ssh.states')
       stateMap = (stateValue && stateValue.states) || {}
+      sessionList = (stateValue && stateValue.uiSessions) || []
       pendings = (stateValue && stateValue.pendings) || null
     } catch (error) {
       report('app', 'ssh.states 读取失败（继续使用事件流）', { message: errorText(error) })
@@ -267,6 +270,7 @@ export function App(props) {
         const mergedStates = Object.assign({}, statesRef.current, stateMap)
         statesRef.current = mergedStates
         setStates(mergedStates)
+        setUiSessions(Object.fromEntries(sessionList.map(session => [session.connectionId, session])))
       }
       setLoading(false)
       setLoadError(null)
@@ -321,10 +325,24 @@ export function App(props) {
     const handleEvent = (event) => {
       if (!event || typeof event !== 'object' || typeof event.type !== 'string') return
       if (event.type === 'hostkey' || event.type === 'auth' || event.type === 'auth-done') pendingRevision.current += 1
-      if (event.type === 'ssh') sshRevision.current += 1
+      if (event.type === 'ssh' || event.type === 'ui-session-state' || event.type === 'ui-session-closed') sshRevision.current += 1
       switch (event.type) {
         case 'hello': {
           report('app', '事件流已建立', { at: event.at })
+          return
+        }
+        case 'ui-session-state': {
+          if (!event.connectionId || !event.serverId || !event.state) return
+          setUiSessions(current => ({ ...current, [event.connectionId]: { ...current[event.connectionId], connectionId: event.connectionId, serverId: event.serverId, state: event.state } }))
+          return
+        }
+        case 'ui-session-closed': {
+          setUiSessions(current => {
+            if (!(event.connectionId in current)) return current
+            const next = { ...current }
+            delete next[event.connectionId]
+            return next
+          })
           return
         }
         case 'ssh': {
