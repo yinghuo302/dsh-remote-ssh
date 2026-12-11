@@ -420,9 +420,12 @@ export async function startMockServer(options = {}) {
   const host = options.host || '127.0.0.1'
   const hostKey = options.hostKey || generateHostKey()
   const vfs = options.vfs || createVfs()
+  const authorizedKeys = options.authorizedPublicKey ? (Array.isArray(options.authorizedPublicKey) ? options.authorizedPublicKey : [options.authorizedPublicKey]).map(key => utils.parseKey(key)) : null
+  if (authorizedKeys?.some(key => key instanceof Error)) throw new Error('invalid authorized public key')
   const stats = {
     connects: 0,
     auths: 0,
+    verifiedSignatures: 0,
     execs: 0,
     shells: 0,
     uploads: 0,
@@ -465,12 +468,17 @@ export async function startMockServer(options = {}) {
         )
       }
       if (ctx.method === 'publickey') {
-        // 任意公钥都接受（只测链路，不测密钥策略）
-        if (ctx.username === 'tester') {
-          stats.auths += 1
+        if (ctx.username !== 'tester') return ctx.reject(['publickey'])
+        if (authorizedKeys) {
+          const authorizedKey = authorizedKeys.find(key => ctx.key.algo === key.type && ctx.key.data.equals(key.getPublicSSH()))
+          if (!authorizedKey) return ctx.reject(['publickey'])
+          if (ctx.signature && authorizedKey.verify(ctx.blob, ctx.signature, ctx.hashAlgo) !== true) return ctx.reject(['publickey'])
+          if (ctx.signature) { stats.auths += 1; stats.verifiedSignatures += 1 }
           return ctx.accept()
         }
-        return ctx.reject(['publickey'])
+        // 默认模式只测链路；显式授权公钥时同时验证签名。
+        stats.auths += 1
+        return ctx.accept()
       }
       return ctx.reject(['password', 'keyboard-interactive', 'publickey'])
     })

@@ -181,7 +181,7 @@ function ConnectStage({ server, state, onToast, onCreateSession }) {
     e(
       'div',
       { className: 'lssh-stage-icon' },
-      running || retrying ? e(Spinner, { size: 22 }) : e(Icon, { name: server.auth === 'key' ? 'key' : 'server', size: 28 })
+      running || retrying ? e(Spinner, { size: 22 }) : e(Icon, { name: server.auth === 'key' || server.auth === 'agent' ? 'key' : 'server', size: 28 })
     ),
     e(
       'div',

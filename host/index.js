@@ -20944,9 +20944,31 @@ __export(servers_exports, {
 });
 var import_ssh2 = __toESM(require_lib2(), 1);
 import { homedir } from "node:os";
-import { isAbsolute, join as join4 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4 } from "node:path";
 import { createHash as createHash2 } from "node:crypto";
 import { readFileSync as readFileSync3 } from "node:fs";
+
+// lib/agent-auth.js
+import { isAbsolute } from "node:path";
+function normalizeAgentSocket(value, hub, platform2 = process.platform) {
+  if (value === void 0 || value === null || value === "") return null;
+  if (typeof value !== "string" || !value.trim() || value.length > 4096 || /[\u0000-\u001f]/.test(value)) {
+    throw hub.fail("input/invalid", "SSH agent 地址无效");
+  }
+  const socket = value.trim();
+  const isPipe = /^[/\\]{2}\.[/\\]pipe[/\\][^/\\]+$/i.test(socket);
+  if (!(platform2 === "win32" ? isPipe : isAbsolute(socket))) {
+    throw hub.fail("input/invalid", platform2 === "win32" ? "SSH agent 地址须为 Windows OpenSSH 命名管道" : "SSH agent socket 须使用绝对路径");
+  }
+  return socket;
+}
+function resolveAgentSocket(hub, configured, env = process.env, platform2 = process.platform) {
+  const raw = configured || env.SSH_AUTH_SOCK || (platform2 === "win32" ? "\\\\.\\pipe\\openssh-ssh-agent" : null);
+  if (!raw) throw hub.fail("input/invalid", "未找到 SSH agent：请先启动 agent 并设置 DSH 宿主的 SSH_AUTH_SOCK，或在服务器设置中填写 socket 地址");
+  return normalizeAgentSocket(raw, hub, platform2);
+}
+
+// lib/servers.js
 var DOC = "servers";
 var MAX_NAME = 64;
 var MAX_PATH = 4096;
@@ -21030,8 +21052,9 @@ function buildServerView(record) {
     host: record.host || "",
     port: Number(record.port) || 22,
     username: record.username || "",
-    auth: record.auth === "key" ? "key" : "password",
+    auth: record.auth === "key" || record.auth === "agent" ? record.auth : "password",
     keyPath: record.keyPath || null,
+    agentSocket: record.agentSocket || null,
     passwordSet,
     passphraseSet,
     hasStoredKey: !!secret.privateKey,
@@ -21080,7 +21103,7 @@ function expandKeyPath(keyPath) {
   if (!raw) return "";
   if (raw === "~") return homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return join4(homedir(), raw.slice(2));
-  return isAbsolute(raw) ? raw : raw;
+  return isAbsolute2(raw) ? raw : raw;
 }
 function normalizePort(value, hub) {
   if (value === void 0 || value === null || value === "") return 22;
@@ -21141,11 +21164,14 @@ function readKeyFile(hub, keyPath) {
   }
 }
 function mapProbeError(hub, error, context) {
-  const { host, port, username, auth, missingCredential, mismatch } = context;
+  const { host, port, username, auth, missingCredential, mismatch, untrusted } = context;
   const raw = String(error && error.message || error || "未知错误");
   const code = error && error.code;
   const level = error && error.level;
   const details = { host, port, username, auth, raw };
+  if (untrusted) {
+    return hub.fail("ssh/hostkey-untrusted", "测试前请先保存服务器并正常连接，核对并记住主机指纹：" + untrusted.sha256, { host, port, actual: untrusted });
+  }
   if (mismatch) {
     return hub.fail("ssh/hostkey-mismatch", "主机指纹与已保存的不一致，已在认证前中止连接（可能是中间人攻击，或服务器重装/更换了主机密钥）", {
       host,
@@ -21155,7 +21181,7 @@ function mapProbeError(hub, error, context) {
     });
   }
   if (level === "client-authentication") {
-    const message = missingCredential ? "认证失败：该服务器需要交互式认证（OTP/2FA），或还没有保存密码/私钥，请先在服务器设置里补齐凭据" : "认证失败：用户名、密码或私钥不正确";
+    const message = auth === "agent" ? "认证失败：SSH agent 不可用、没有可用密钥，或服务器拒绝了公钥" : missingCredential ? "认证失败：该服务器需要交互式认证（OTP/2FA），或还没有保存密码/私钥，请先在服务器设置里补齐凭据" : "认证失败：用户名、密码或私钥不正确";
     return hub.fail("ssh/auth-failed", message, details);
   }
   if (level === "client-timeout" || /timed out/i.test(raw)) {
@@ -21224,13 +21250,14 @@ function createServers(hub, services) {
     const username = normalizeUsername(input.username !== void 0 ? input.username : existing && existing.username, hub);
     const keyPath = normalizeKeyPath(input.keyPath !== void 0 ? input.keyPath : existing && existing.keyPath, hub);
     let auth = input.auth;
-    if (auth !== "password" && auth !== "key") {
+    if (auth !== "password" && auth !== "key" && auth !== "agent") {
       if (auth !== void 0 && auth !== null) {
-        throw hub.fail("input/invalid", "auth 必须是 password 或 key", { auth });
+        throw hub.fail("input/invalid", "auth 必须是 password、key 或 agent", { auth });
       }
       auth = existing ? existing.auth : keyPath ? "key" : "password";
     }
-    if (auth !== "key" && auth !== "password") auth = "password";
+    if (!["key", "password", "agent"].includes(auth)) auth = "password";
+    const agentSocket = normalizeAgentSocket(input.agentSocket !== void 0 ? input.agentSocket : existing?.agentSocket, hub);
     let name2 = typeof input.name === "string" ? input.name.trim().slice(0, MAX_NAME) : "";
     if (!name2) name2 = existing && existing.name || host;
     const now = Date.now();
@@ -21241,6 +21268,7 @@ function createServers(hub, services) {
     record.username = username;
     record.auth = auth;
     record.keyPath = keyPath;
+    record.agentSocket = agentSocket;
     record.secret = applySecret(payload, existing && existing.secret ? existing.secret : {}, secretsRef, hub);
     record.updatedAt = now;
     if (!record.createdAt) record.createdAt = now;
@@ -21419,14 +21447,14 @@ function createServers(hub, services) {
     const port = normalizePort(input.port !== void 0 ? input.port : existing && existing.port, hub);
     const username = normalizeUsername(input.username !== void 0 ? input.username : existing && existing.username, hub);
     const typedKeyPath = input.keyPath !== void 0 ? normalizeKeyPath(input.keyPath, hub) : null;
-    const storedKeyPath = existing ? normalizeKeyPath(existing.keyPath, hub) : null;
+    const storedKeyPath = input.keyPath === void 0 && existing ? normalizeKeyPath(existing.keyPath, hub) : null;
     let auth = input.auth;
-    if (auth !== "password" && auth !== "key") {
-      if (auth !== void 0 && auth !== null) throw hub.fail("input/invalid", "auth 必须是 password 或 key", { auth });
+    if (auth !== "password" && auth !== "key" && auth !== "agent") {
+      if (auth !== void 0 && auth !== null) throw hub.fail("input/invalid", "auth 必须是 password、key 或 agent", { auth });
       auth = existing ? existing.auth : typedKeyPath || storedKeyPath ? "key" : "password";
     }
-    if (auth !== "key") auth = "password";
-    const stored = existing ? readServerCredentials(secretsRef, existing) : null;
+    if (!["key", "password", "agent"].includes(auth)) auth = "password";
+    const stored = existing && auth !== "agent" ? readServerCredentials(secretsRef, existing) : null;
     const typedPassword = typeof payload.password === "string" && payload.password ? payload.password : null;
     const typedPassphrase = typeof payload.passphrase === "string" && payload.passphrase ? payload.passphrase : null;
     const typedKeyText = typeof payload.privateKeyText === "string" && payload.privateKeyText.trim() ? payload.privateKeyText : null;
@@ -21439,10 +21467,14 @@ function createServers(hub, services) {
       keepaliveInterval: 0
     };
     let missingCredential = false;
-    const passphrase = typedPassphrase || stored && stored.passphrase || null;
-    if (auth === "password") {
-      const password = typedPassword || stored && stored.password || null;
-      if (stored && stored.stored.password && !stored.password) {
+    const passphrase = typedPassphrase || !payload.clearPassphrase && stored && stored.passphrase || null;
+    if (auth === "agent") {
+      const configured = input.agentSocket !== void 0 ? input.agentSocket : existing?.agentSocket;
+      config.agent = resolveAgentSocket(hub, normalizeAgentSocket(configured, hub));
+      config.agentForward = false;
+    } else if (auth === "password") {
+      const password = typedPassword || !payload.clearPassword && stored && stored.password || null;
+      if (!payload.clearPassword && !typedPassword && stored && stored.stored.password && !stored.password) {
         throw hub.fail("input/invalid", "已保存的凭据无法解密，请重新填写密码", { id: existing.id });
       }
       if (password) config.password = password;
@@ -21452,9 +21484,9 @@ function createServers(hub, services) {
       if (!privateKeyText) {
         if (typedKeyPath) {
           privateKeyText = readKeyFile(hub, typedKeyPath);
-        } else if (stored && stored.privateKeyText) {
+        } else if (!payload.clearPrivateKey && stored && stored.privateKeyText) {
           privateKeyText = stored.privateKeyText;
-        } else if (stored && stored.stored.privateKey && !stored.privateKeyText) {
+        } else if (!payload.clearPrivateKey && stored && stored.stored.privateKey && !stored.privateKeyText) {
           throw hub.fail("input/invalid", "已保存的私钥无法解密，请重新选择私钥文件或粘贴私钥内容", { id: existing.id });
         } else if (storedKeyPath) {
           privateKeyText = readKeyFile(hub, storedKeyPath);
@@ -21470,7 +21502,7 @@ function createServers(hub, services) {
       sha256: existing.hostFingerprint.sha256,
       acceptedAt: existing.hostFingerprint.acceptedAt || 0
     } : null;
-    const probe = { algo: "unknown", sha256: "", mismatch: null };
+    const probe = { algo: "unknown", sha256: "", mismatch: null, untrusted: null };
     config.hostVerifier = (rawKey, verify) => {
       try {
         if (!Buffer.isBuffer(rawKey) || rawKey.length === 0) {
@@ -21484,6 +21516,11 @@ function createServers(hub, services) {
         const sha256 = fingerprintOf(rawKey);
         probe.algo = algo;
         probe.sha256 = sha256;
+        if (!savedFp && auth === "agent") {
+          probe.untrusted = { algo, sha256 };
+          verify(false);
+          return void 0;
+        }
         if (savedFp && savedFp.sha256 !== sha256) {
           probe.mismatch = { saved: savedFp, actual: { algo, sha256 } };
           try {
@@ -21503,7 +21540,7 @@ function createServers(hub, services) {
         return void 0;
       }
     };
-    const authMethod = auth === "key" ? "publickey" : "password";
+    const authMethod = auth === "agent" ? "agent" : auth === "key" ? "publickey" : "password";
     const ClientCtor = import_ssh2.default && import_ssh2.default.Client ? import_ssh2.default.Client : null;
     if (!ClientCtor) throw hub.fail("internal", "ssh2 模块不可用");
     return new Promise((resolve3, reject) => {
@@ -21512,7 +21549,7 @@ function createServers(hub, services) {
       let settled = false;
       let timer = null;
       const failNow = (error) => {
-        finish(mapProbeError(hub, error, { host, port, username, auth, missingCredential, mismatch: probe.mismatch }));
+        finish(mapProbeError(hub, error, { host, port, username, auth, missingCredential, mismatch: probe.mismatch, untrusted: probe.untrusted }));
       };
       const finish = (error, value) => {
         if (settled) return;
@@ -21544,7 +21581,10 @@ function createServers(hub, services) {
           trusted: !!(savedFp && savedFp.sha256 === probe.sha256)
         });
       });
-      client.on("error", (error) => failNow(error));
+      client.on("error", (error) => {
+        if (auth === "agent" && error?.level === "agent") return;
+        failNow(error);
+      });
       client.on("close", () => {
         if (settled) return;
         failNow(new Error("连接已关闭（服务器提前结束了会话）"));
@@ -22201,7 +22241,8 @@ function createSshManager(hub, services) {
           serverId: session.serverId
         });
       }
-      return hub.fail("ssh/auth-failed", "认证失败：用户名、密码或私钥不正确" + (target ? "（" + target + "）" : ""), {
+      const reason = record?.auth === "agent" ? "认证失败：SSH agent 不可用、没有可用密钥，或服务器拒绝了公钥" : "认证失败：用户名、密码或私钥不正确";
+      return hub.fail("ssh/auth-failed", reason + (target ? "（" + target + "）" : ""), {
         reason: message
       });
     }
@@ -22244,7 +22285,10 @@ function createSshManager(hub, services) {
       tryKeyboard: true,
       hostVerifier: makeHostVerifier(session, record, port)
     };
-    if (record.auth === "key") {
+    if (record.auth === "agent") {
+      config.agent = resolveAgentSocket(hub, record.agentSocket);
+      config.agentForward = false;
+    } else if (record.auth === "key") {
       let privateKey = credentials.privateKeyText;
       if (!privateKey && credentials.keyPath) {
         const target = readableKeyPath(credentials.keyPath);
@@ -22369,7 +22413,7 @@ function createSshManager(hub, services) {
       }
       let config;
       try {
-        const credentials = readServerCredentials(secrets(), record);
+        const credentials = record.auth === "agent" ? null : readServerCredentials(secrets(), record);
         session.credentials = credentials;
         config = buildClientConfig(session, record, credentials);
       } catch (error) {
@@ -22429,6 +22473,10 @@ function createSshManager(hub, services) {
       });
       client.on("error", (error) => {
         if (!current()) return;
+        if (record.auth === "agent" && error?.level === "agent") {
+          hub.log("warn", "SSH agent 签名或读取失败，继续尝试其他认证方式", { serverId: session.serverId });
+          return;
+        }
         const failure = mapClientError(session, error);
         session.lastError = failure;
         hub.log(

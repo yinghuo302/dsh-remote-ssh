@@ -98,7 +98,8 @@ hub.now()  hub.newId(prefix)  hub.streamCount()  hub.services
 // 存储于 <DSH_HOME>/dsh-remote-ssh/ssh-servers.json
 {
   id:'srv_xxxxxxxx', name:'生产机', host:'1.2.3.4', port:22, username:'root',
-  auth:'password'|'key',
+  auth:'password'|'key'|'agent',
+  agentSocket:'/run/user/1000/ssh-agent.socket' | null, // 可选，本机 socket；空则继承宿主环境
   keyPath:'C:\\Users\\me\\.ssh\\id_ed25519',    // 私钥文件路径（本机）
   hostFingerprint:{ algo:'ssh-ed25519', sha256:'SHA256:…', acceptedAt:1712000000000 } | null,
   lastConnectedAt: 1712000000000,
@@ -106,7 +107,7 @@ hub.now()  hub.newId(prefix)  hub.streamCount()  hub.services
   secret:{ password?: EncBlob, passphrase?: EncBlob, privateKey?: EncBlob }   // 密文，永不出宿主
 }
 // 渲染层视图（永不含 secret 明文/密文）
-{ id,name,host,port,username,auth,keyPath,
+{ id,name,host,port,username,auth,keyPath,agentSocket,
   passwordSet:boolean, passphraseSet:boolean, hasStoredKey:boolean,
   hostFingerprint:{algo,sha256,acceptedAt}|null, lastConnectedAt, createdAt, updatedAt }
 ```
@@ -117,9 +118,9 @@ hub.now()  hub.newId(prefix)  hub.streamCount()  hub.services
 | endpoint | payload | 返回 |
 | --- | --- | --- |
 | `servers.list` | — | `{ servers: ServerView[], now }` |
-| `servers.save` | `{ server:{id?,name,host,port,username,auth,keyPath?}, password?:string\|null, passphrase?:string\|null, privateKeyText?:string\|null, clearPassword?:boolean, clearPassphrase?:boolean }` | `{ server: ServerView }` |
+| `servers.save` | `{ server:{id?,name,host,port,username,auth,keyPath?,agentSocket?}, password?:string\|null, passphrase?:string\|null, privateKeyText?:string\|null, clearPassword?:boolean, clearPassphrase?:boolean }` | `{ server: ServerView }` |
 | `servers.delete` | `{ id }` | `{ ok:true }` |
-| `servers.test` | `{ server:{id?,name,host,port,username,auth,keyPath?}, password?, passphrase?, privateKeyText? }`（传 `id` 时可全复用已存凭据） | `{ ok:true, host, port, username, authMethod:'password'\|'publickey', hostKeyAlgo, sha256:'SHA256:…', ms, trusted }`；失败 code ∈ `ssh/connect-failed` / `ssh/auth-failed` / `ssh/timeout` / `ssh/hostkey-mismatch`（details.saved/actual，认证前中止）/ `input/invalid`。**不建会话、不发 ssh 事件、不落盘、不动 lastConnectedAt**（临时 ssh2.Client 探测，15s 超时） |
+| `servers.test` | `{ server:{id?,name,host,port,username,auth,keyPath?,agentSocket?}, password?, passphrase?, privateKeyText? }`（传 `id` 时可全复用已存凭据） | `{ ok:true, host, port, username, authMethod:'password'\|'publickey'\|'agent', hostKeyAlgo, sha256:'SHA256:…', ms, trusted }`；失败 code ∈ `ssh/connect-failed` / `ssh/auth-failed` / `ssh/timeout` / `ssh/hostkey-mismatch`（details.saved/actual，认证前中止）/ `input/invalid`。**不建会话、不发 ssh 事件、不落盘、不动 lastConnectedAt**（临时 ssh2.Client 探测，15s 超时）；agent 认证须先通过正常连接确认并记住指纹，否则返回 `ssh/hostkey-untrusted` 且不向 agent 请求签名 |
 | `servers.connect` | `{ id }` | `{ state: SshState }`（异步继续，进度走事件） |
 | `servers.disconnect` | `{ id }` | `{ state }` |
 | `servers.reconnect` | `{ id }` | `{ state }` |

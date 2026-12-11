@@ -23,6 +23,7 @@ import {
   useMenu
 } from './ui.js'
 import { errorText, fmtAbsTime, report, rpc } from './api.js'
+import { buildSavePayload } from './server-form.js'
 
 injectCss(
   'shell-servers',
@@ -360,36 +361,9 @@ export function ServersPage(props) {
 const AUTH_OPTIONS = [
   { value: 'password', label: '密码认证' },
   { value: 'key', label: '私钥文件' },
-  { value: 'keytext', label: '粘贴私钥' }
+  { value: 'keytext', label: '粘贴私钥' },
+  { value: 'agent', label: 'SSH Agent' }
 ]
-
-// 组装 servers.save / servers.test 共用的 payload。
-// 约定：编辑已有服务器时 password / passphrase / privateKeyText 留空 = 不修改，
-// 因此只在非空时才带上对应字段（servers.test 侧会复用已存凭据）。
-function buildSavePayload(form, isEdit, server) {
-  const serverPayload = {
-    name: String(form.name).trim(),
-    host: String(form.host).trim(),
-    port: Number(form.port),
-    username: String(form.username).trim(),
-    auth: form.auth === 'password' ? 'password' : 'key'
-  }
-  if (isEdit && server && server.id) serverPayload.id = server.id
-  if (form.auth === 'key' && String(form.keyPath).trim()) serverPayload.keyPath = String(form.keyPath).trim()
-
-  const payload = { server: serverPayload }
-  if (form.auth === 'password') {
-    if (form.password) payload.password = form.password
-  } else {
-    if (form.passphrase) payload.passphrase = form.passphrase
-    if (form.auth === 'keytext' && String(form.privateKeyText).trim()) payload.privateKeyText = form.privateKeyText
-  }
-  if (form.clearStored) {
-    payload.clearPassword = true
-    payload.clearPassphrase = true
-  }
-  return { payload, serverPayload }
-}
 
 /** props: { mode:'create'|'edit', server, onClose, onSaved(server, mode), onToast } */
 export function ServerDialog(props) {
@@ -397,7 +371,7 @@ export function ServerDialog(props) {
   const isEdit = mode === 'edit' && !!server
 
   const [form, setForm] = useState(() => {
-    const auth = server && server.auth === 'key' ? (server.keyPath ? 'key' : 'keytext') : 'password'
+    const auth = server?.auth === 'agent' ? 'agent' : server?.auth === 'key' ? (server.keyPath ? 'key' : 'keytext') : 'password'
     return {
       name: (server && server.name) || '',
       host: (server && server.host) || '',
@@ -405,6 +379,7 @@ export function ServerDialog(props) {
       username: (server && server.username) || 'root',
       auth,
       keyPath: (server && server.keyPath) || '',
+      agentSocket: (server && server.agentSocket) || '',
       password: '',
       passphrase: '',
       privateKeyText: '',
@@ -456,10 +431,10 @@ export function ServerDialog(props) {
     const port = Number(form.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) next.port = '端口需为 1-65535 的整数'
     if (!String(form.username).trim()) next.username = '请输入用户名'
-    if (form.auth === 'key' && !String(form.keyPath).trim() && !(isEdit && server && server.hasStoredKey)) {
+    if (form.auth === 'key' && !String(form.keyPath).trim()) {
       next.keyPath = '请选择私钥文件'
     }
-    if (form.auth === 'keytext' && !String(form.privateKeyText).trim() && !(isEdit && server && server.hasStoredKey)) {
+    if (form.auth === 'keytext' && !String(form.privateKeyText).trim() && !(isEdit && server && server.hasStoredKey && !form.clearStored)) {
       next.privateKeyText = '请粘贴私钥内容'
     }
     return next
@@ -729,7 +704,11 @@ export function ServerDialog(props) {
               })
             )
           : null,
-        form.auth !== 'password'
+        form.auth === 'agent'
+          ? e(Field, { label: 'Agent Socket（可选）', className: 'is-full', hint: '留空使用 DSH 宿主的 SSH_AUTH_SOCK；Windows 默认使用 OpenSSH agent 管道。' },
+              e(Input, { value: form.agentSocket, placeholder: '/path/to/agent.sock', onInput: value => patch({ agentSocket: value }) }))
+          : null,
+        form.auth === 'key' || form.auth === 'keytext'
           ? e(
               Field,
               {
@@ -759,7 +738,7 @@ export function ServerDialog(props) {
         e(
           'div',
           { className: 'lssh-form-note is-full' },
-          '首次连接时会显示主机指纹确认；确认后指纹会锁定，若服务器指纹变化会高亮告警。'
+          form.auth === 'agent' ? '首次使用 Agent 请先保存并连接，确认并记住主机指纹后才能测试连接。' : '首次连接时会显示主机指纹确认；确认后指纹会锁定，若服务器指纹变化会高亮告警。'
         )
       )
     )

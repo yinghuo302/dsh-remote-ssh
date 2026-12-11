@@ -64,6 +64,7 @@ jobs:
         run: |
           npm run build
           npm run test:ai
+          npm run test:agent
           npm run test:release
           npm run test:system
           npm run smoke
