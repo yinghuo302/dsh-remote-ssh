@@ -21,6 +21,7 @@
     "cordis.patch.yml",
     "docs/DESIGN.md",
     "README.md",
+    "PUBLISH.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
@@ -78,6 +79,7 @@
     "check": "node scripts/check-bundle.mjs",
     "test:system": "node scripts/check-system.mjs",
     "test:ai": "node scripts/test-ai-tools.mjs",
+    "test:release": "node --test scripts/test-release.mjs scripts/test-release-workflow.mjs",
     "mock": "node scripts/serve-mock.mjs"
   }
 }

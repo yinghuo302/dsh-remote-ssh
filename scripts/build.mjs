@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const buildRoot = resolve(root, '..', 'dsh-remote-ssh-build')
+const buildRoot = process.env.DSH_SSH_BUILD_ROOT ? resolve(process.env.DSH_SSH_BUILD_ROOT) : resolve(root, '..', 'dsh-remote-ssh-build')
 
 // esbuild 只装在构建目录，用 createRequire 从那里解析（插件包本身不带构建依赖）。
 const requireFromBuild = createRequire(join(buildRoot, 'package.json'))

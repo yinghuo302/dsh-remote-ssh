@@ -122,6 +122,8 @@ dsh plugin --profile desktop add dsh-remote-ssh
 
 ## 从源码构建
 
+GitHub Release 的标签、校验、打包与发布流程见 [PUBLISH.md](./PUBLISH.md)。
+
 发布包里只有构建产物（`host/index.js` + `client/client.js`），**运行期不装任何 npm 依赖**：`ssh2` 已被打进 `host/index.js`，其 `cpu-features` / `sshcrypto.node` 两个原生加速项在运行时解析失败会被 ssh2 自身吞掉并回退纯 JS，所以用户不需要（也不会被要求）批准任何 install 脚本。
 
 构建依赖装在插件目录之外，避免污染运行时依赖：

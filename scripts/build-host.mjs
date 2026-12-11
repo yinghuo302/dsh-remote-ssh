@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const buildRoot = resolve(root, '..', 'dsh-remote-ssh-build')
+const buildRoot = process.env.DSH_SSH_BUILD_ROOT ? resolve(process.env.DSH_SSH_BUILD_ROOT) : resolve(root, '..', 'dsh-remote-ssh-build')
 const requireFromBuild = createRequire(join(buildRoot, 'package.json'))
 const { build } = requireFromBuild('esbuild')
 
