@@ -11,7 +11,8 @@ const hub = {
   fail(code, message) { return Object.assign(new Error(message), { code }) }
 }
 const instances = []
-const pool = createUiSessions(hub, {}, localHub => {
+const dropped = []
+const pool = createUiSessions(hub, { system: { drop: value => dropped.push(value.connectionId) } }, localHub => {
   let closed = false
   localHub.onDispose(() => { closed = true })
   const instance = {
@@ -33,6 +34,7 @@ assert.equal(events[1].connectionId, b.connectionId)
 assert.equal(pool.list().length, 2)
 pool.close(a.connectionId)
 assert.equal(instances[0].isClosed(), true)
+assert.deepEqual(dropped, [a.connectionId])
 assert.equal(instances[1].isClosed(), false)
 assert.throws(() => pool.get(a.connectionId), /不存在/)
 assert.equal(pool.get(b.connectionId).serverId, 'server')

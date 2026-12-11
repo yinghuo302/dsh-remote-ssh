@@ -20,6 +20,7 @@ import { statusMeta } from './servers-page.js'
 import { EditorPane } from './editor.js'
 import { TransfersDock } from './transfers-ui.js'
 import { DiskChip, DiskPanel } from './disks.js'
+import { normalizeSizes, repairLayout } from './layout-repair.js'
 
 const PANEL_MAX = 4
 const PANEL_MIN_RATIO = 0.08
@@ -65,12 +66,6 @@ injectCss(
   ].join('\n')
 )
 
-function normalizeSizes(input) {
-  const list = (input || []).map((value) => (Number.isFinite(value) && value > 0 ? value : 1))
-  const sum = list.reduce((total, value) => total + value, 0) || 1
-  return list.map((value) => value / sum)
-}
-
 // ── 布局持久化（按 serverId）─────────────────────────────────────────────────
 // 面板卸载（切到对话面板、切服务器、独立窗口关掉）会让 tabs/panels 这些组件 state 丢掉；
 // 终端 PTY 与输出历史在 terminal.js 的模块级 sessions/transcripts 里本就不丢，
@@ -94,9 +89,9 @@ function readLayout(serverId) {
   }
 }
 
-function writeLayout(serverId, snapshot) {
+function writeLayout(layoutId, snapshot) {
   try {
-    window.localStorage.setItem(layoutStorageKey(serverId), JSON.stringify(snapshot))
+    window.localStorage.setItem(layoutStorageKey(layoutId), JSON.stringify(snapshot))
     return true
   } catch (error) {
     // localStorage 不可用 / 配额满：布局就不持久化，不影响使用
@@ -133,6 +128,7 @@ function restoreLayout(raw, makeTerminal) {
       })
     }
   }
+  if (!tabs.length && Array.isArray(raw.tabs)) return { tabs: [], panels: [], sizes: [], activeKey: null, direction: raw.direction === 'column' ? 'column' : 'row', repaired: null }
   if (!tabs.length) return null
   const panelKeys = new Set()
   const panels = []
@@ -154,56 +150,6 @@ function restoreLayout(raw, makeTerminal) {
     activeKey: fixed.activeKey,
     direction: raw.direction === 'column' ? 'column' : 'row',
     repaired: fixed.repaired
-  }
-}
-
-/**
- * 关闭标签 / 面板之后修缮布局，保证「不留空面板」：
- * 1) 至少一个面板还显示着标签 → 把空面板收掉（按剩余面板的旧比例归一化尺寸）；
- * 2) 全空了 → 自动新建一个终端标签绑到一个面板上（多面板塌缩成一个），绝不留下 `.lssh-pane-empty`。
- * 纯函数：不碰 state，便于 closeTab / closePanel 共用同一套收尾逻辑。
- */
-function repairLayout(options) {
-  const tabs = options.tabs || []
-  const panels = options.panels || []
-  const ratios = options.ratios || []
-  const makeTerminal = options.makeTerminal
-  const activeKey = options.activeKey
-  if (!panels.length) {
-    const tab = makeTerminal()
-    const key = 'p1'
-    return { tabs: tabs.concat(tab), panels: [{ key, tabId: tab.id }], sizes: [1], activeKey: key, repaired: 'empty' }
-  }
-  const tabIds = new Set(tabs.map((tab) => tab.id))
-  const shows = (panel) => !!(panel.tabId && tabIds.has(panel.tabId))
-  const visible = panels.filter(shows)
-  if (visible.length === panels.length) {
-    return { tabs, panels, sizes: normalizeSizes(ratios), activeKey: activeKey || panels[0].key, repaired: null }
-  }
-  if (visible.length > 0) {
-    const kept = panels
-      .map((panel, index) => ({ panel, ratio: ratios[index] || 1 }))
-      .filter((entry) => shows(entry.panel))
-    const nextPanels = kept.map((entry) => entry.panel)
-    const nextActive = nextPanels.some((panel) => panel.key === activeKey) ? activeKey : nextPanels[0].key
-    return {
-      tabs,
-      panels: nextPanels,
-      sizes: normalizeSizes(kept.map((entry) => entry.ratio)),
-      activeKey: nextActive,
-      repaired: 'collapse'
-    }
-  }
-  // 全部为空 → 优先复用还活着的标签，没有就补一个新的终端，只留一个面板
-  const reused = tabs.length ? tabs[0] : null
-  const tab = reused || makeTerminal()
-  const base = panels.find((panel) => panel.key === activeKey) || panels[0]
-  return {
-    tabs: reused ? tabs : tabs.concat(tab),
-    panels: [{ key: base.key, tabId: tab.id }],
-    sizes: [1],
-    activeKey: base.key,
-    repaired: reused ? 'refill-reuse' : 'refill'
   }
 }
 
@@ -377,11 +323,14 @@ function QuickCommands({ serverId, onInsert, onToast, onClose }) {
 
 // ── 工作台 ──────────────────────────────────────────────────────────────────
 /** props: { server, state, onToast } */
-export function Workspace({ server, state, onToast, registerOpenFile, filesOpen }) {
+export function Workspace({ server, state, onToast, registerOpenFile, filesOpen, connectionId, fileScope, visible = true, onDocumentsChange, isSessionClosed }) {
   const serverId = server.id
+  const layoutId = connectionId || serverId
+  const resourceId = fileScope || serverId
   const [fileAccessEnabled, setFileAccessEnabled] = useState(!!filesOpen)
   useEffect(() => { if (filesOpen) setFileAccessEnabled(true) }, [filesOpen])
   const [tabs, setTabs] = useState([])
+  const [layoutReady, setLayoutReady] = useState(false)
   const [panels, setPanels] = useState([])
   const [activeKey, setActiveKey] = useState(null)
   const [direction, setDirection] = useState('row')
@@ -395,6 +344,12 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
   const [appearanceMode, setAppearanceMode] = useAppearance()
   // 每个面板里终端当前字号（状态条显示活动面板的）
   const [fontSizes, setFontSizes] = useState({})
+
+  const documentsCallbackRef = useRef(onDocumentsChange)
+  documentsCallbackRef.current = onDocumentsChange
+  useEffect(() => {
+    documentsCallbackRef.current?.(tabs.some(tab => tab.kind === 'file'))
+  }, [tabs])
 
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
@@ -462,7 +417,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
     if (!next) return
     if (next.tabs) setTabs(next.tabs)
     if (next.panels) setPanels(next.panels)
-    if (next.sizes && next.sizes.length) setSizes(next.sizes)
+    if (next.sizes) setSizes(next.sizes)
     if ('activeKey' in next) setActiveKey(next.activeKey || null)
   }, [])
 
@@ -473,7 +428,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
   useEffect(() => {
     if (bootedRef.current) return
     bootedRef.current = true
-    const stored = readLayout(serverId)
+    const stored = readLayout(layoutId)
     const restored = restoreLayout(stored, createTerminalTab)
     let next = restored
     if (!next) {
@@ -508,6 +463,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
     setActiveKey(next.activeKey)
     setSizes(next.sizes)
     setDirection(next.direction || 'row')
+    setLayoutReady(true)
     report('workspace', restored ? '恢复上次布局' : '工作台已初始化', {
       serverId,
       restored: !!restored,
@@ -521,8 +477,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
 
   // 布局写回 localStorage：节流 ≥600ms（拖动 gutter / 连续开标签时不做无谓写入）
   useEffect(() => {
-    if (!bootedRef.current) return
-    if (!panels.length) return
+    if (!layoutReady) return
     pendingLayoutRef.current = {
       tabs: tabs.map((tab) => ({
         id: tab.id,
@@ -541,9 +496,9 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
       persistTimerRef.current = 0
       const snapshot = pendingLayoutRef.current
       if (!snapshot) return
-      writeLayout(serverId, snapshot)
+      writeLayout(layoutId, snapshot)
     }, LAYOUT_WRITE_DELAY_MS)
-  }, [tabs, panels, sizes, activeKey, direction, serverId])
+  }, [tabs, panels, sizes, activeKey, direction, serverId, layoutId, layoutReady])
 
   // 卸载（切到对话面板 / 切服务器 / 独立窗口关闭）前把最后一份布局落盘
   useEffect(() => {
@@ -552,9 +507,13 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
         window.clearTimeout(persistTimerRef.current)
         persistTimerRef.current = 0
       }
+      if (connectionId && isSessionClosed?.()) {
+        try { window.localStorage.removeItem(layoutStorageKey(layoutId)) } catch { /* storage unavailable */ }
+        return
+      }
       const snapshot = pendingLayoutRef.current
       if (!snapshot) return
-      if (writeLayout(serverId, snapshot)) {
+      if (writeLayout(layoutId, snapshot)) {
         report('workspace', '布局已保存', { serverId, tabs: snapshot.tabs.length, panels: snapshot.panels.length })
       }
     }
@@ -564,7 +523,12 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
   const addTerminalTab = useCallback(() => {
     const tab = createTerminalTab()
     setTabs((prev) => prev.concat(tab))
-    focusActivePanelTab(tab.id)
+    if (!panelsRef.current.length) {
+      const key = nextPanelKey()
+      setPanels([{ key, tabId: tab.id }])
+      setSizes([1])
+      setActiveKey(key)
+    } else focusActivePanelTab(tab.id)
     report('workspace', '新建终端标签', { serverId, tabId: tab.id })
   }, [focusActivePanelTab, serverId])
 
@@ -583,7 +547,8 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
   const closeTab = useCallback(
     (tabId) => {
       const tab = tabsRef.current.find((item) => item.id === tabId)
-      if (tab && tab.kind === 'term') closeTerminalSession(tabId)
+      if (connectionId && tab?.kind === 'term') return
+      if (tab && tab.kind === 'term') closeTerminalSession(connectionId ? connectionId + ':' + tabId : tabId)
       setPaneStatus((prev) => {
         if (!(tabId in prev)) return prev
         const next = { ...prev }
@@ -611,7 +576,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
         layout: next.repaired || 'unchanged'
       })
     },
-    [commitLayout]
+    [commitLayout, connectionId]
   )
 
   const closePanel = useCallback(
@@ -623,7 +588,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
       if (panel && panel.tabId) {
         const closingId = panel.tabId
         const tab = nextTabs.find((item) => item.id === closingId)
-        if (tab && tab.kind === 'term') closeTerminalSession(closingId)
+        if (tab && tab.kind === 'term') closeTerminalSession(connectionId ? connectionId + ':' + closingId : closingId)
         setPaneStatus((prev) => {
           if (!(closingId in prev)) return prev
           const next = { ...prev }
@@ -837,7 +802,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
           variant: 'ghost',
           icon: 'stop',
           onClick: () => {
-            rpc('servers.stopRetry', { id: serverId }).catch((error) => {
+            rpc(connectionId ? 'ui.session.stopRetry' : 'servers.stopRetry', connectionId ? { connectionId } : { id: serverId }).catch((error) => {
               report('workspace', '停止重试失败', { message: errorText(error) })
               if (onToast) onToast.error('停止重试失败：' + errorText(error))
             })
@@ -863,7 +828,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
           variant: 'ghost',
           icon: 'retry',
           onClick: () => {
-            rpc('servers.reconnect', { id: serverId }).catch((error) => {
+            rpc(connectionId ? 'ui.session.reconnect' : 'servers.reconnect', connectionId ? { connectionId } : { id: serverId }).catch((error) => {
               report('workspace', '重连失败', { message: errorText(error) })
               if (onToast) onToast.error('重连失败：' + errorText(error))
             })
@@ -892,7 +857,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
           variant: 'ghost',
           icon: 'plug',
           onClick: () => {
-            rpc('servers.connect', { id: serverId }).catch((error) => {
+            rpc(connectionId ? 'ui.session.connect' : 'servers.connect', connectionId ? { connectionId } : { id: serverId }).catch((error) => {
               report('workspace', '连接失败', { message: errorText(error) })
               if (onToast) onToast.error('连接失败：' + errorText(error))
             })
@@ -903,7 +868,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
     )
   }
 
-  const addMenuItems = [
+  const addMenuItems = connectionId ? [] : [
     { id: 'term', label: '新建终端', icon: 'terminal', hint: '标签', onClick: addTerminalTab },
     { separator: true },
     { id: 'splitH', label: '左右分屏', icon: 'splitH', disabled: panels.length >= PANEL_MAX, onClick: () => splitPane('row') },
@@ -978,8 +943,9 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
     if (tab.kind === 'term') {
       return e(TerminalPane, {
         serverId,
-        paneKey: tab.id,
-        active: panel.key === activeKey,
+        connectionId,
+        paneKey: connectionId ? connectionId + ':' + tab.id : tab.id,
+        active: visible && panel.key === activeKey,
         state,
         onToast,
         onFontSize: (size) => handleFontSize(panel.key, size),
@@ -992,7 +958,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
     }
     if (!fileAccessEnabled && !filesOpen) return e(Empty, { icon: 'file', title: '文件面板已关闭', hint: '打开文件面板后加载文件。' })
     return e(EditorPane, {
-      serverId,
+      serverId: resourceId,
       path: tab.path,
       onClose: () => closeTab(tab.id),
       onToast
@@ -1010,6 +976,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
         'div',
         { className: 'lssh-tabs' },
         tabs.map((tab) => {
+          if (connectionId && tab.kind === 'term' && tabs.length === 1) return null
           const isActive = tab.id === activeTabId
           const phase = paneStatus[tab.id]
           return e(
@@ -1041,7 +1008,7 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
             phase === 'error' || phase === 'exited'
               ? e('span', { className: 'lssh-tab-dot' + (phase === 'error' ? ' is-error' : '') })
               : null,
-            e(
+            connectionId && tab.kind === 'term' ? null : e(
               'span',
               {
                 className: 'lssh-tab-close',
@@ -1060,18 +1027,18 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
       e(
         'div',
         { className: 'lssh-tabbar-actions' },
-        e(IconBtn, {
+        connectionId ? null : e(IconBtn, {
           icon: 'plus',
           title: '新建标签',
           onClick: (event) => openMenu(event, () => addMenuItems)
         }),
-        e(IconBtn, {
+        connectionId ? null : e(IconBtn, {
           icon: 'splitH',
           title: '左右分屏',
           active: direction === 'row' && panels.length > 1,
           onClick: () => splitPane('row')
         }),
-        e(IconBtn, {
+        connectionId ? null : e(IconBtn, {
           icon: 'splitV',
           title: '上下分屏',
           active: direction === 'column' && panels.length > 1,
@@ -1128,8 +1095,8 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
     // 底部磁盘面板（实时）：放在分屏区与状态条之间，收起时不占高度、也不轮询
     disksOpen
       ? e(DiskPanel, {
-          serverId,
-          active: !!isConnected,
+          serverId: resourceId,
+          active: !!isConnected && visible,
           onClose: () => setDisksOpen(false),
           onToast
         })
@@ -1150,8 +1117,8 @@ export function Workspace({ server, state, onToast, registerOpenFile, filesOpen 
         e('span', null, '右键更多')
       ),
       e(DiskChip, {
-        serverId,
-        active: !!isConnected,
+        serverId: resourceId,
+        active: !!isConnected && visible,
         open: disksOpen,
         onClick: () => setDisksOpen((open) => !open)
       }),

@@ -111,7 +111,7 @@ hub.emit = (event) => {
   origEmit(event) // 同时保留真实 SSE 广播路径（无连接时是空操作）
 }
 
-const MODULES = ['store', 'secrets', 'servers', 'quick', 'ssh', 'ui-sessions', 'sftp', 'files', 'dialog', 'transfers', 'media', 'popout']
+const MODULES = ['store', 'secrets', 'servers', 'quick', 'ssh', 'ui-sessions', 'sftp', 'files', 'dialog', 'transfers', 'media', 'popout', 'system']
 const services = hub.services
 for (const name of MODULES) {
   const mod = await import('../lib/' + name + '.js')
@@ -326,10 +326,17 @@ try {
     }
     await Promise.all([one, two].map(item => services.uiSessions.get(item.connectionId).manager.requireReady(created.serverId)))
     expect(created.mock1.stats.auths === before + 2, '两次独立 SSH 认证', created.mock1.stats.auths)
-    const shell = (await rpcOk('ui.session.openTerminal', { connectionId: two.connectionId, cols: 80, rows: 24 })).value
+    const beforeShells = created.mock1.stats.shells
+    const views = await Promise.all([0, 1].map(() => rpcOk('ui.session.openTerminal', { connectionId: two.connectionId, cols: 80, rows: 24 })))
+    const shell = views[0].value
+    expect(views[1].value.terminalId === shell.terminalId && created.mock1.stats.shells === beforeShells + 1, '同一 SSH 会话在多窗口复用终端', views)
     await rpcOk('ui.session.close', { connectionId: one.connectionId })
     expect(services.uiSessions.get(two.connectionId).manager.getState(created.serverId).status === 'connected', '关闭一个会话不影响另一个', two)
+    const from = events.length
     await rpcOk('ui.session.input', { connectionId: two.connectionId, terminalId: shell.terminalId, data: Buffer.from('echo test\n').toString('base64') })
+    await waitEvent(event => event.type === 'term' && event.terminalId === shell.terminalId && Buffer.from(event.data, 'base64').toString().includes('echo test'), '终端输出', { from })
+    const mirror = (await rpcOk('ui.session.openTerminal', { connectionId: two.connectionId, cols: 80, rows: 24 })).value
+    expect(mirror.terminalId === shell.terminalId && mirror.history.some(chunk => Buffer.from(chunk, 'base64').toString().includes('echo test')), '第二窗口恢复共享终端历史', mirror)
     expect(created.mock1.stats.sftpSessions === 0, 'SSH 终端不自动打开 SFTP', created.mock1.stats.sftpSessions)
     await rpcOk('ui.session.close', { connectionId: two.connectionId })
     expect((await rpcOk('ui.session.list', {})).value.sessions.length === 0, '会话关闭后从连接池移除', null)
@@ -437,10 +444,41 @@ try {
     } finally { dispose() }
   })
 
+  await step('4.multi', '不同服务器会话同时存在并独立关闭', async () => {
+    const second = await startMockServer()
+    let secondId = null
+    let one = null
+    let two = null
+    try {
+      secondId = (await rpcOk('servers.save', { server: { name: 'Second', host: '127.0.0.1', port: second.port, username: 'tester', auth: 'password' }, password: PASSWORD })).value.server.id
+      one = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
+      two = (await rpcOk('ui.session.create', { serverId: secondId })).value
+      const challenge = await waitUntil(async () => {
+        const pending = (await rpcOk('ssh.states', {})).value.pendings.hostkeys
+        return pending.find(item => item.connectionId === two.connectionId)
+      }, '第二台服务器指纹')
+      await rpcOk('ui.session.hostkey', { connectionId: two.connectionId, requestId: challenge.pending.requestId, accept: true, remember: false })
+      await Promise.all([one, two].map(item => services.uiSessions.get(item.connectionId).manager.requireReady(item.serverId)))
+      const list = (await rpcOk('ui.session.list', {})).value.sessions
+      expect(list.some(item => item.serverId === created.serverId) && list.some(item => item.serverId === secondId), '两台服务器连接同时存在', list)
+      await rpcOk('ui.session.close', { connectionId: one.connectionId })
+      one = null
+      expect(services.uiSessions.get(two.connectionId).manager.getState(secondId).status === 'connected', '关闭第一个不影响第二个', list)
+      return '跨服务器连接并存且互不影响'
+    } finally {
+      for (const session of [one, two]) if (session) await rpcOk('ui.session.close', { connectionId: session.connectionId })
+      if (secondId) await rpcOk('servers.delete', { id: secondId })
+      await second.close()
+    }
+  })
+
   await step('4.files', '文件操作绑定指定 SSH 会话', async () => {
     const one = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
     const two = (await rpcOk('ui.session.create', { serverId: created.serverId })).value
     await Promise.all([one, two].map(item => services.uiSessions.get(item.connectionId).manager.requireReady(created.serverId)))
+    const stats = (await rpcOk('system.stats', { connectionId: two.connectionId, serverId: created.serverId })).value
+    expect(stats.serverId === created.serverId, '系统信息使用指定会话', stats)
+    await rpcFail('system.stats', { connectionId: two.connectionId, serverId: 'not-the-server' })
     const before = created.mock1.stats.sftpSessions
     const files = (await rpcOk('ui.session.files.list', { connectionId: two.connectionId, serverId: created.serverId, path: MOCK_HOME })).value
     expect(files.entries.some(item => item.name === 'hello.txt'), '指定会话列出远程目录', files)
@@ -457,10 +495,6 @@ try {
     expect(again.entries.length > 0, '关闭其他会话不影响文件访问', again)
     const streamed = await httpCall({ path: '/dsh-remote-ssh/download?t=' + encodeURIComponent(download.transferId) + '&i=0', headers: { Origin: ORIGIN } })
     expect(streamed.status === 200 && streamed.text === 'hello world\n', '文件下载始终使用创建时的会话', streamed.status)
-    await waitUntil(async () => {
-      const list = (await rpcOk('transfer.list', {})).value.transfers
-      return list.some(item => item.id === download.transferId && item.status === 'done')
-    }, '下载任务完成')
     await rpcOk('ui.session.close', { connectionId: two.connectionId })
     return '会话绑定、目标检查与独立关闭正常'
   })

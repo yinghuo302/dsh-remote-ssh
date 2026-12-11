@@ -295,6 +295,18 @@ export function closeTerminalSession(paneKey) {
   }
 }
 
+/** 清除已关闭 SSH 会话的本地终端索引和历史。 */
+export function forgetConnection(connectionId) {
+  const prefix = connectionId + ':'
+  for (const [key, session] of sessions) {
+    if (session.connectionId !== connectionId && !key.startsWith(prefix)) continue
+    if (session.terminalId) paneByTerminalId.delete(session.terminalId)
+    sessions.delete(key)
+    transcripts.delete(key)
+  }
+  for (const key of transcripts.keys()) if (key.startsWith(prefix)) transcripts.delete(key)
+}
+
 /** 断开某个服务器的所有终端会话（断开连接时调用，避免复用失效 PTY）。 */
 export function markServerTerminalsDead(serverId) {
   sessions.forEach((session) => {
@@ -582,10 +594,18 @@ export function TerminalPane(props) {
         const nextTerminalId = value && value.terminalId
         if (!nextTerminalId) throw new Error('宿主未返回 terminalId')
         if (disposedRef.current) {
-          terminalRpc(connectionId, 'closeTerminal', { terminalId: nextTerminalId }).catch(() => {})
+          // Session-owned PTYs are shared across windows and released with the SSH session.
+          if (!connectionId) terminalRpc(null, 'closeTerminal', { terminalId: nextTerminalId }).catch(() => {})
           return
         }
         const reattached = !!(existing && existing.terminalId)
+        if (connectionId && !reattached && !transcripts.has(key) && Array.isArray(value.history)) {
+          for (const chunk of value.history) {
+            const bytes = decodeB64(chunk)
+            recordTranscript(key, bytes)
+            term.write(bytes)
+          }
+        }
         sessions.set(key, {
           terminalId: nextTerminalId,
           serverId,

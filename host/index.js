@@ -23181,9 +23181,20 @@ function createUiSessions(hub, services, createManager = createSshManager) {
     isolated.onDispose = (fn) => {
       dispose2 = fn;
     };
-    isolated.emit = (event) => hub.emit({ ...event, type: event.type === "ssh" ? "ui-session-state" : event.type, scope: "ui-session", connectionId });
+    isolated.emit = (event) => {
+      const current = sessions.get(connectionId);
+      if (current && event.type === "term" && event.data) {
+        const chunk = Buffer.from(event.data, "base64");
+        const bytes = chunk.length > 512 * 1024 ? chunk.subarray(chunk.length - 512 * 1024) : chunk;
+        current.history.push(bytes);
+        current.historyBytes += bytes.length;
+        while (current.historyBytes > 512 * 1024 && current.history.length > 1) current.historyBytes -= current.history.shift().length;
+      }
+      if (event.type === "term-exit" && current?.terminal?.id === event.terminalId) current.terminal = null;
+      hub.emit({ ...event, type: event.type === "ssh" ? "ui-session-state" : event.type, scope: "ui-session", connectionId });
+    };
     const manager = createManager(isolated, services);
-    const entry = { connectionId, serverId: serverId2, manager, dispose: dispose2 };
+    const entry = { connectionId, serverId: serverId2, manager, dispose: dispose2, terminal: null, terminalPending: null, history: [], historyBytes: 0 };
     sessions.set(connectionId, entry);
     try {
       const state = manager.connect(serverId2);
@@ -23199,6 +23210,7 @@ function createUiSessions(hub, services, createManager = createSshManager) {
     sessions.delete(connectionId);
     entry.manager.disconnect(entry.serverId);
     entry.dispose();
+    services.system?.drop({ connectionId });
     hub.emit({ type: "ui-session-closed", scope: "ui-session", connectionId, serverId: entry.serverId });
     return { ok: true };
   }
@@ -23244,14 +23256,23 @@ function install6(hub, services) {
   });
   hub.rpc("ui.session.openTerminal", async (payload) => {
     const entry = pool.get(payload && payload.connectionId);
-    const handle = await entry.manager.openShell(entry.serverId, payload);
-    try {
-      pool.get(entry.connectionId);
-    } catch (error) {
-      handle.close();
-      throw error;
+    if (!entry.terminal && !entry.terminalPending) {
+      const pending = entry.manager.openShell(entry.serverId, payload).then((handle2) => {
+        try {
+          pool.get(entry.connectionId);
+        } catch (error) {
+          handle2.close();
+          throw error;
+        }
+        entry.terminal = handle2;
+        return handle2;
+      }).finally(() => {
+        if (entry.terminalPending === pending) entry.terminalPending = null;
+      });
+      entry.terminalPending = pending;
     }
-    return { terminalId: handle.id, cwd: handle.cwd || null, home: handle.home || null };
+    const handle = entry.terminal || await entry.terminalPending;
+    return { terminalId: handle.id, cwd: handle.cwd || null, home: handle.home || null, history: entry.history.map((bytes) => bytes.toString("base64")) };
   });
   for (const [endpoint, method] of [["input", "writeTerminal"], ["resize", "resizeTerminal"], ["closeTerminal", "closeTerminal"]]) {
     hub.rpc("ui.session." + endpoint, (payload) => {
@@ -25414,7 +25435,9 @@ async function downloadItem(transfer, item, req, res) {
         item.size = size;
         res.writeHead(200, {
           "Content-Type": "application/octet-stream",
-          "Content-Length": String(size),
+          // Chunked session downloads finish only after the SFTP source closes,
+          // preventing a following close RPC from reusing a still-active socket.
+          ...transfer.connectionId ? {} : { "Content-Length": String(size) },
           "Content-Disposition": attachmentHeader(item.name),
           "X-Remote-Path": Buffer.from(remotePath, "utf8").toString("base64url"),
           "Cache-Control": "no-store",
@@ -26579,8 +26602,13 @@ function install12(hub, services) {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id2)) {
       throw hub.fail("input/invalid", "服务器 id 不合法", { id: id2 });
     }
+    const connectionId = payload?.connectionId || null;
+    if (connectionId) {
+      const entry = services.uiSessions?.get(connectionId);
+      if (!entry || entry.serverId !== id2) throw hub.fail("input/invalid", "SSH 会话与服务器不匹配");
+    }
     const origin = String(hub.ctx.webServer.getOrigin() || "").replace(/\/+$/, "");
-    const url = origin + POPOUT_PATH + "?server=" + encodeURIComponent(id2);
+    const url = origin + POPOUT_PATH + "?server=" + encodeURIComponent(id2) + (connectionId ? "&connection=" + encodeURIComponent(connectionId) : "");
     openInSystemBrowser(url);
     hub.log("info", "用系统浏览器打开独立窗口", { url });
     return { ok: true, url };
@@ -26759,10 +26787,15 @@ function createSystem(hub, services) {
   const stats = async (payload) => {
     const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
     if (!serverId2) throw hub.fail("input/invalid", "缺少 serverId");
+    const connectionId = typeof payload.connectionId === "string" ? payload.connectionId : null;
+    const entry = connectionId ? services.uiSessions?.get(connectionId) : null;
+    if (connectionId && (!entry || entry.serverId !== serverId2)) throw hub.fail("input/invalid", "SSH 会话与服务器不匹配");
+    if (entry && entry.manager.getState(serverId2).status !== "connected") throw hub.fail("ssh/not-connected", "SSH 会话未连接");
+    const cacheKey2 = connectionId || serverId2;
     const fresh = payload && payload.fresh === true;
-    const hit = cache2.get(serverId2);
+    const hit = cache2.get(cacheKey2);
     if (!fresh && hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
-    const result = await ssh().exec(serverId2, PROBE);
+    const result = await (entry ? entry.manager : ssh()).exec(serverId2, PROBE);
     const stdout = result && typeof result.stdout === "string" ? result.stdout : "";
     if (!stdout.trim()) {
       throw hub.fail("ssh/exec-failed", "远端没有返回系统信息", {
@@ -26771,12 +26804,15 @@ function createSystem(hub, services) {
       });
     }
     const value = parseStats(stdout, serverId2);
-    cache2.set(serverId2, { at: Date.now(), value });
+    if (entry && entry.manager.getState(serverId2).status !== "connected") throw hub.fail("ssh/not-connected", "SSH 会话已关闭");
+    cache2.set(cacheKey2, { at: Date.now(), value });
     return value;
   };
   const drop = (payload) => {
+    const connectionId = payload && typeof payload.connectionId === "string" ? payload.connectionId.trim() : "";
     const serverId2 = payload && typeof payload.serverId === "string" ? payload.serverId.trim() : "";
-    if (serverId2) cache2.delete(serverId2);
+    if (connectionId) cache2.delete(connectionId);
+    else if (serverId2) cache2.delete(serverId2);
     else cache2.clear();
     return { ok: true };
   };

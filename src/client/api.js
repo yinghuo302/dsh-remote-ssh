@@ -1,4 +1,5 @@
 // dsh-remote-ssh — 客户端传输层与格式化工具（Lead 维护，团队只读使用）
+import { parseSessionFileScope, routeSessionFileRequest } from './file-scope.js'
 
 export const RPC_PATH = '/dsh-remote-ssh/api'
 export const EVENTS_PATH = '/dsh-remote-ssh/events'
@@ -24,6 +25,9 @@ let requestSeq = 0
  * @param {{signal?: AbortSignal, timeoutMs?: number}} [options]
  */
 export async function rpc(endpoint, payload, options) {
+  const routed = routeSessionFileRequest(endpoint, payload)
+  endpoint = routed.endpoint
+  payload = routed.payload
   const opts = options || {}
   const controller = new AbortController()
   const timeoutMs = opts.timeoutMs === undefined ? 120000 : opts.timeoutMs
@@ -172,7 +176,9 @@ export function report(scope, message, detail) {
 }
 
 export function mediaUrl({ serverId, path, revision, inline }) {
-  const params = new URLSearchParams({ server: serverId, path })
+  const binding = parseSessionFileScope(serverId)
+  const params = new URLSearchParams({ server: binding ? binding.serverId : serverId, path })
+  if (binding) params.set('connectionId', binding.connectionId)
   if (revision !== undefined && revision !== null) params.set('rev', String(revision))
   if (inline) params.set('inline', '1')
   return MEDIA_PATH + '?' + params.toString()

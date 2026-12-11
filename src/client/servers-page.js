@@ -120,32 +120,14 @@ function ServerCard({ server, state, selected, onSelect, onAction, onEdit, onRem
   const status = (state && state.status) || 'disconnected'
   const meta = statusMeta(status)
   const [menuState, openMenu, closeMenu, menuNode] = useMenu()
-  const busy = meta.busy
-
   const address = (server.username || '') + '@' + (server.host || '') + ':' + (server.port || 22)
   const errorMessage = state && state.error && state.error.message ? state.error.message : null
 
-  let primary = null
-  if (status === 'connected') {
-    primary = { label: '断开', icon: 'plugOff', endpoint: 'servers.disconnect', verb: '断开连接' }
-  } else if (status === 'retrying') {
-    primary = { label: '停止重试', icon: 'stop', endpoint: 'servers.stopRetry', verb: '停止重试' }
-  } else if (status === 'connecting' || status === 'authenticating') {
-    primary = { label: '取消', icon: 'close', endpoint: 'servers.disconnect', verb: '取消连接' }
-  } else {
-    primary = { label: '连接', icon: 'plug', endpoint: 'servers.connect', verb: '连接服务器' }
-  }
+  const primary = { label: '新建会话', icon: 'plug', endpoint: 'ui.session.create', verb: '新建会话' }
 
   const menuItems = [
     { id: 'edit', label: '编辑服务器', icon: 'edit', onClick: () => onEdit(server) },
     { id: 'copy', label: '复制地址', icon: 'copy', onClick: () => onCopyAddress(server) },
-    {
-      id: 'reconnect',
-      label: '重新连接',
-      icon: 'retry',
-      disabled: status === 'connected' || status === 'connecting',
-      onClick: () => onAction('servers.reconnect', server, '重连')
-    },
     { separator: true },
     { id: 'remove', label: '删除服务器', icon: 'trash', danger: true, onClick: () => onRemove(server) }
   ]
@@ -219,18 +201,6 @@ function ServerCard({ server, state, selected, onSelect, onAction, onEdit, onRem
         },
         primary.label
       ),
-      busy
-        ? e(
-            Btn,
-            {
-              size: 'sm',
-              variant: 'ghost',
-              icon: 'retry',
-              onClick: () => onAction('servers.reconnect', server, '重连')
-            },
-            '重连'
-          )
-        : null,
       e('span', { style: { flex: 1 } }),
       e(IconBtn, {
         icon: 'edit',
@@ -250,7 +220,7 @@ function ServerCard({ server, state, selected, onSelect, onAction, onEdit, onRem
 /** props: { servers, states, selectedId, loading, error, onSelect, onReload, onToast } */
 export function ServersPage(props) {
   // headless：嵌在 app.js 的服务器抽屉里时用，头部由抽屉自己渲染（避免两套「服务器 · N」标题）
-  const { servers, states, selectedId, loading, error, onSelect, onReload, onToast, headless } = props
+  const { servers, states, selectedId, loading, error, onSelect, onReload, onToast, onCreateSession, headless } = props
   const [dialog, setDialog] = useState(null)
   const [pendingServerId, setPendingServerId] = useState(null)
   const [confirm, confirmNode] = useConfirm()
@@ -261,7 +231,8 @@ export function ServersPage(props) {
     async (endpoint, server, verb) => {
       setPendingServerId(server.id)
       try {
-        await rpc(endpoint, { id: server.id })
+        if (endpoint === 'ui.session.create') await onCreateSession(server)
+        else await rpc(endpoint, { id: server.id })
         report('servers', verb + ' 请求已发送', { serverId: server.id, endpoint })
       } catch (error) {
         const message = errorText(error)
@@ -271,7 +242,7 @@ export function ServersPage(props) {
         setPendingServerId(null)
       }
     },
-    [onToast]
+    [onToast, onCreateSession]
   )
 
   const copyAddress = useCallback(
@@ -291,7 +262,7 @@ export function ServersPage(props) {
     async (server) => {
       const ok = await confirm({
         title: '删除服务器',
-        message: '确定删除「' + (server.name || server.host) + '」？已保存的密码 / 私钥会一并删除，且不可恢复。',
+        message: '确定删除「' + (server.name || server.host) + '」？这会关闭该服务器所有会话，丢失各窗口未保存的更改，并删除已保存的密码 / 私钥。',
         confirmText: '删除',
         danger: true
       })

@@ -124,7 +124,12 @@ hub.now()  hub.newId(prefix)  hub.streamCount()  hub.services
 | `servers.disconnect` | `{ id }` | `{ state }` |
 | `servers.reconnect` | `{ id }` | `{ state }` |
 | `servers.stopRetry` | `{ id }` | `{ state }` |
-| `ssh.states` | — | `{ states: Record<serverId,SshState>, pendings:{hostkeys:[],auths:[]} }`；states 为 UI 连接，AI 确认请求带 `scope:'ai'` |
+| `ssh.states` | — | `{ states: Record<serverId,SshState>, uiSessions:[], pendings:{hostkeys:[],auths:[]} }`；states 为旧式连接，uiSessions 按 connectionId 列出 UI 会话；确认请求区分 `scope:'ai'` / `scope:'ui-session'` |
+| `ui.session.create` / `list` / `close` | `{ serverId }` / — / `{ connectionId }` | 创建独立 SSH 连接、列出会话或只关闭指定会话 |
+| `ui.session.connect` / `reconnect` / `stopRetry` | `{ connectionId }` | 指定会话的连接操作 |
+| `ui.session.hostkey` / `auth` | `{ connectionId, requestId, ... }` | 指定会话的主机指纹确认或交互认证 |
+| `ui.session.openTerminal` / `input` / `resize` / `closeTerminal` | `{ connectionId, ... }` | 会话终端操作；open 返回共享 PTY 和有界历史 |
+| `ui.session.files.*` | `{ serverId, connectionId, ... }` | 文件操作绑定指定连接；服务器 ID 不匹配时拒绝 |
 | `hostkey.answer` | `{ serverId, scope?:'ai', requestId, accept:boolean, remember:boolean }` | `{ state }`；requestId 必须匹配当前指纹挑战 |
 | `auth.answer` | `{ serverId, scope?:'ai', requestId, responses?:string[], cancel?:boolean }` | `{ ok:true }`；cancel 终止该认证请求 |
 | `ssh.openTerminal` | `{ serverId, cols, rows, cwd? }` | `{ terminalId, cwd, home }` |
@@ -133,7 +138,7 @@ hub.now()  hub.newId(prefix)  hub.streamCount()  hub.services
 | `ssh.closeTerminal` | `{ terminalId }` | `{ ok:true }` |
 | `ssh.exec` | `{ serverId, command }` | `{ code, stdout, stderr }` |
 | `ssh.home` | `{ serverId }` | `{ home }` |
-| `system.stats` | `{ serverId, fresh? }` | `{ serverId, sampledAt, os:{system,release,hostname}, uptimeSec, load:{one,five,fifteen}, mem:{totalKb,usedKb,availableKb,usedPercent,swapTotalKb,swapUsedKb,swapPercent}\|null, disks:[{filesystem,mount,sizeKb,usedKb,availKb,usedPercent,kind}] }` |
+| `system.stats` | `{ serverId, connectionId?, fresh? }` | `{ serverId, sampledAt, os:{system,release,hostname}, uptimeSec, load:{one,five,fifteen}, mem:{totalKb,usedKb,availableKb,usedPercent,swapTotalKb,swapUsedKb,swapPercent}\|null, disks:[{filesystem,mount,sizeKb,usedKb,availKb,usedPercent,kind}] }` |
 | `system.drop` | `{ serverId? }` | `{ ok }` |
 
 ### 6.2 快捷命令（host-core, quick.js）

@@ -5,12 +5,14 @@
 //   ssh / hostkey / auth / auth-done / toast  → 本地状态与弹窗
 //   term / term-exit                          → terminal.js 的 emitTermEvent()
 import { createElement as e, useCallback, useEffect, useRef, useState } from './react.js'
-import { Badge, Btn, Empty, Icon, IconBtn, Spinner, injectCss, useToast } from './ui.js'
+import { Badge, Btn, Empty, Icon, IconBtn, Spinner, injectCss, useToast, useConfirm } from './ui.js'
 import { errorText, report, rpc, subscribe } from './api.js'
 import { AuthDialog, HostKeyDialog, ServerDialog, ServersPage, statusMeta } from './servers-page.js'
 import { Workspace } from './workspace.js'
 import { FilesPanel } from './files.js'
-import { emitTermEvent, markServerTerminalsDead } from './terminal.js'
+import { emitTermEvent, markServerTerminalsDead, forgetConnection } from './terminal.js'
+import { sessionFileScope } from './file-scope.js'
+import { markClosedSession, nextActiveSession } from './session-tabs.js'
 import { pendingMap, updatePending } from './pending-requests.js'
 
 const CSS = `
@@ -46,11 +48,18 @@ const CSS = `
 .lssh-stage-text{font-size:12px;line-height:1.65;color:var(--lssh-text-2);max-width:460px}
 .lssh-stage-meta{font-family:var(--lssh-mono);font-size:11.5px;color:var(--lssh-text-2);opacity:.85}
 .lssh-stage-actions{display:flex;align-items:center;gap:8px;margin-top:4px}
+.lssh-session-tabs{display:flex;align-items:center;gap:4px;flex:none;overflow-x:auto;background:var(--lssh-layer1);border-bottom:1px solid var(--lssh-line);padding:3px 6px}
+.lssh-session-tab{display:flex;align-items:center;gap:6px;max-width:220px;padding:4px 8px;border:1px solid transparent;border-radius:6px;cursor:pointer;white-space:nowrap;color:var(--lssh-text-2)}
+.lssh-session-tab.is-active{background:var(--lssh-layer2);border-color:var(--lssh-line-strong);color:var(--lssh-text)}
+.lssh-session-tab-title{overflow:hidden;text-overflow:ellipsis}
+.lssh-session-workspace{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
+.lssh-session-workspace[hidden]{display:none}
 `
 
 injectCss('shell-app', CSS)
 
 const SELECTED_KEY = 'dsh-remote-ssh.selected'
+const ACTIVE_SESSION_KEY = 'dsh-remote-ssh.active-session'
 const FILES_WIDTH_KEY = 'dsh-remote-ssh.filesWidth'
 const FILES_WIDTH_DEFAULT = 280
 const FILES_WIDTH_MIN = 220
@@ -112,7 +121,7 @@ function normalizePendingAuth(entry) {
   return null
 }
 
-function ConnectStage({ server, state, onToast }) {
+function ConnectStage({ server, state, onToast, onCreateSession }) {
   const [busy, setBusy] = useState(false)
   const status = (state && state.status) || 'disconnected'
   const meta = statusMeta(status)
@@ -125,7 +134,8 @@ function ConnectStage({ server, state, onToast }) {
     async (endpoint, verb) => {
       setBusy(true)
       try {
-        await rpc(endpoint, { id: server.id })
+        if (endpoint === 'servers.connect' || endpoint === 'servers.reconnect') await onCreateSession(server)
+        else await rpc(endpoint, { id: server.id })
         report('app', verb + '请求已发送', { serverId: server.id, endpoint })
         onToast.info(verb + '…')
       } catch (error) {
@@ -135,7 +145,7 @@ function ConnectStage({ server, state, onToast }) {
         setBusy(false)
       }
     },
-    [server.id, onToast]
+    [server, onToast, onCreateSession]
   )
 
   let text = '点击下方「连接」开始建立 SSH 连接。连接成功后会自动打开终端工作台。'
@@ -187,6 +197,8 @@ function ConnectStage({ server, state, onToast }) {
 
 export function App(props) {
   const toast = useToast()
+  const [confirmClose, confirmCloseNode] = useConfirm()
+  const openDocumentsRef = useRef(new Map())
   const toastRef = useRef(toast)
   toastRef.current = toast
 
@@ -211,6 +223,15 @@ export function App(props) {
   const [servers, setServers] = useState([])
   const [states, setStates] = useState({})
   const [uiSessions, setUiSessions] = useState({})
+  const [activeConnectionId, setActiveConnectionId] = useState(() => standalone
+    ? new URLSearchParams(window.location.search).get('connection') || null
+    : readStored(ACTIVE_SESSION_KEY, '') || null)
+  const activeConnectionRef = useRef(activeConnectionId)
+  activeConnectionRef.current = activeConnectionId
+  const uiSessionsRef = useRef(uiSessions)
+  uiSessionsRef.current = uiSessions
+  const closingSessionsRef = useRef(new Set())
+  const closeRequestsRef = useRef(new Set())
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [selectedId, setSelectedId] = useState(() =>
@@ -221,7 +242,8 @@ export function App(props) {
   const [filesOpen, setFilesOpen] = useState(false)
   const [filesWidth, setFilesWidth] = useState(() => clampWidth(readStored(FILES_WIDTH_KEY, FILES_WIDTH_DEFAULT)))
   // 文件面板 → 工作台 的「打开文件标签」通道（Workspace 挂载时把自己的 openFileTab 注册进来）
-  const openFileRef = useRef(null)
+  const openFileRef = useRef(new Map())
+  const fileRegistrarsRef = useRef(new Map())
   const [sseStatus, setSseStatus] = useState('connecting')
   const [hostkeyRequests, setHostkeyRequests] = useState({})
   const [authRequests, setAuthRequests] = useState({})
@@ -252,25 +274,35 @@ export function App(props) {
     }
     let stateMap = {}
     let sessionList = []
+    let stateLoaded = false
     let pendings = null
     const pendingAtStart = pendingRevision.current
     const sshAtStart = sshRevision.current
     try {
       const stateValue = await rpc('ssh.states')
       stateMap = (stateValue && stateValue.states) || {}
+      stateLoaded = true
       sessionList = (stateValue && stateValue.uiSessions) || []
       pendings = (stateValue && stateValue.pendings) || null
     } catch (error) {
       report('app', 'ssh.states 读取失败（继续使用事件流）', { message: errorText(error) })
     }
     if (!mountedRef.current) return
-    setServers(list)
     if (!listError) {
-      if (sshAtStart === sshRevision.current) {
+      setServers(list)
+      if (stateLoaded && sshAtStart === sshRevision.current) {
         const mergedStates = Object.assign({}, statesRef.current, stateMap)
         statesRef.current = mergedStates
         setStates(mergedStates)
-        setUiSessions(Object.fromEntries(sessionList.map(session => [session.connectionId, session])))
+        const sessionMap = Object.fromEntries(sessionList.map(session => [session.connectionId, session]))
+        setUiSessions(sessionMap)
+        if (activeConnectionRef.current && !sessionMap[activeConnectionRef.current]) {
+          const next = nextActiveSession(sessionMap, activeConnectionRef.current, closingSessionsRef.current, standaloneRef.current)
+          setActiveConnectionId(next?.connectionId || null)
+          if (next) { setSelectedId(next.serverId); writeStored(SELECTED_KEY, next.serverId) }
+          if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, next?.connectionId || '')
+          setFilesOpen(false)
+        }
       }
       setLoading(false)
       setLoadError(null)
@@ -332,11 +364,24 @@ export function App(props) {
           return
         }
         case 'ui-session-state': {
-          if (!event.connectionId || !event.serverId || !event.state) return
+          if (!event.connectionId || !event.serverId || !event.state || closingSessionsRef.current.has(event.connectionId)) return
           setUiSessions(current => ({ ...current, [event.connectionId]: { ...current[event.connectionId], connectionId: event.connectionId, serverId: event.serverId, state: event.state } }))
           return
         }
         case 'ui-session-closed': {
+          const initiatedHere = closingSessionsRef.current.has(event.connectionId)
+          markClosedSession(closingSessionsRef.current, event.connectionId)
+          forgetConnection(event.connectionId)
+          openDocumentsRef.current.delete(event.connectionId)
+          fileRegistrarsRef.current.delete(event.connectionId)
+          openFileRef.current.delete(event.connectionId)
+          if (!initiatedHere && activeConnectionRef.current === event.connectionId) {
+            const next = nextActiveSession(uiSessionsRef.current, event.connectionId, closingSessionsRef.current, standaloneRef.current)
+            setActiveConnectionId(next?.connectionId || null)
+            if (next) { setSelectedId(next.serverId); writeStored(SELECTED_KEY, next.serverId) }
+            if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, next?.connectionId || '')
+            setFilesOpen(false)
+          }
           setUiSessions(current => {
             if (!(event.connectionId in current)) return current
             const next = { ...current }
@@ -480,11 +525,65 @@ export function App(props) {
     (server) => {
       if (!server) return
       setSelectedId(server.id)
+      setActiveConnectionId(null)
+      if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, '')
+      setFilesOpen(false)
       rememberSelected(server.id)
       setServersOpen(false)
     },
     [rememberSelected]
   )
+
+  const createSession = useCallback(async (server) => {
+    const created = await rpc('ui.session.create', { serverId: server.id })
+    if (!created?.connectionId) throw new Error('宿主未返回 SSH 会话标识')
+    const id = created.connectionId
+    if (closingSessionsRef.current.has(id)) return
+    setUiSessions(current => ({ ...current, [id]: { ...created, ...current[id] } }))
+    setSelectedId(server.id)
+    rememberSelected(server.id)
+    setActiveConnectionId(id)
+    if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, id)
+    setFilesOpen(false)
+    setServersOpen(false)
+  }, [rememberSelected])
+
+  const activateSession = useCallback((session) => {
+    setActiveConnectionId(session.connectionId)
+    setSelectedId(session.serverId)
+    rememberSelected(session.serverId)
+    if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, session.connectionId)
+    setFilesOpen(false)
+    setServersOpen(false)
+  }, [rememberSelected])
+
+  const closeSession = useCallback(async (connectionId) => {
+    if (closingSessionsRef.current.has(connectionId) || closeRequestsRef.current.has(connectionId)) return
+    closeRequestsRef.current.add(connectionId)
+    const hasDocuments = openDocumentsRef.current.get(connectionId)
+    const accepted = await confirmClose({ title: '关闭 SSH 会话', message: hasDocuments ? '该会话有打开的文件；关闭会丢失本窗口及其他窗口未保存的更改。' : '关闭会断开连接；其他窗口中该会话未保存的更改也会丢失。', confirmText: '关闭会话', danger: true })
+    if (!accepted) { closeRequestsRef.current.delete(connectionId); return }
+    markClosedSession(closingSessionsRef.current, connectionId)
+    try {
+      await rpc('ui.session.close', { connectionId })
+      forgetConnection(connectionId)
+      openDocumentsRef.current.delete(connectionId)
+      setUiSessions(current => { const next = { ...current }; delete next[connectionId]; return next })
+      if (activeConnectionRef.current === connectionId) {
+        const next = nextActiveSession(uiSessionsRef.current, connectionId, closingSessionsRef.current, standaloneRef.current)
+        if (next) { setSelectedId(next.serverId); rememberSelected(next.serverId) }
+        setActiveConnectionId(next?.connectionId || null)
+        if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, next?.connectionId || '')
+        setFilesOpen(false)
+      }
+    } catch (error) {
+      closingSessionsRef.current.delete(connectionId)
+      void loadRef.current('close-failed')
+      toastRef.current.error('关闭 SSH 会话失败：' + errorText(error))
+    } finally {
+      closeRequestsRef.current.delete(connectionId)
+    }
+  }, [rememberSelected, confirmClose])
 
   // 空态里的主按钮：开抽屉 + 直接弹新建对话框
   const openCreateServer = useCallback(() => {
@@ -581,7 +680,7 @@ export function App(props) {
   // 文件面板点开文件 → 交给工作台开/激活编辑器标签
   const openFileFromDock = useCallback((file) => {
     if (!file || !file.path) return
-    const handler = openFileRef.current
+    const handler = openFileRef.current.get(activeConnectionRef.current)
     if (typeof handler !== 'function') {
       report('app', '打开文件被跳过（工作台未挂载）', { path: file.path })
       toast.warn('工作台还没就绪，请先连接服务器')
@@ -597,36 +696,27 @@ export function App(props) {
   }, [toast])
 
   // Workspace 挂载时把它的 openFileTab 注册上来（卸载时传 null）
-  const registerOpenFile = useCallback((handler) => {
-    openFileRef.current = typeof handler === 'function' ? handler : null
-    report('app', typeof handler === 'function' ? '工作台文件标签通道已就绪' : '工作台文件标签通道已注销')
-  }, [])
-
-  const disconnectAndBack = useCallback(
-    async (server) => {
-      if (!server) return
-      try {
-        await rpc('servers.disconnect', { id: server.id })
-        report('app', '已请求断开连接', { serverId: server.id })
-        toast.success('已断开 ' + (server.name || server.host))
-      } catch (error) {
-        report('app', '断开连接失败', { serverId: server.id, message: errorText(error) })
-        toast.error('断开失败：' + errorText(error))
+  const registerOpenFile = useCallback((connectionId) => {
+    let registrar = fileRegistrarsRef.current.get(connectionId)
+    if (!registrar) {
+      registrar = handler => {
+        if (typeof handler === 'function') openFileRef.current.set(connectionId, handler)
+        else openFileRef.current.delete(connectionId)
       }
-      setSelectedId(null)
-      rememberSelected(null)
-    },
-    [rememberSelected, toast]
-  )
+      fileRegistrarsRef.current.set(connectionId, registrar)
+    }
+    return registrar
+  }, [])
 
   // 独立窗口（popout）：把当前服务器搬到新窗口，主窗口不动、连接不断
   const openPopout = useCallback(
     (server) => {
       if (!server) return
-      const url = '/dsh-remote-ssh/popout?server=' + encodeURIComponent(server.id)
+      const connectionId = activeConnectionRef.current
+      const url = '/dsh-remote-ssh/popout?server=' + encodeURIComponent(server.id) + (connectionId ? '&connection=' + encodeURIComponent(connectionId) : '')
       let win = null
       try {
-        win = window.open(url, 'lss-pop-' + server.id, 'width=1280,height=900,menubar=no,toolbar=no')
+        win = window.open(url, '_blank', 'width=1280,height=900,menubar=no,toolbar=no')
       } catch (error) {
         win = null
         report('app', '打开独立窗口异常', { serverId: server.id, message: errorText(error) })
@@ -634,7 +724,7 @@ export function App(props) {
       report('app', '打开独立窗口', { serverId: server.id, blocked: !win })
       if (win) return
       // 宿主内嵌浏览器常把 window.open 拦掉：改由宿主用系统默认浏览器打开同一个 URL。
-      rpc('popout.open', { id: server.id })
+      rpc('popout.open', { id: server.id, connectionId })
         .then((result) => {
           report('app', '宿主打开独立窗口', { serverId: server.id, url: result && result.url })
           toast.info('已在系统浏览器打开独立窗口')
@@ -685,9 +775,16 @@ export function App(props) {
     }
   }, [layoutCtx, toast])
 
-  const selected = servers.find((item) => item.id === selectedId) || null
-  const selectedState = (selected && states[selected.id]) || null
+  const activeSession = uiSessions[activeConnectionId] || null
+  const selected = servers.find((item) => item.id === (activeSession?.serverId || selectedId)) || null
+  const selectedState = activeSession?.state || null
   const selectedMeta = statusMeta(selectedState && selectedState.status)
+  const sessionList = Object.values(uiSessions).filter(session => !standalone || session.connectionId === activeConnectionId)
+  const serverUiStates = {}
+  for (const session of sessionList) {
+    const current = serverUiStates[session.serverId]
+    if (!current || session.state?.status === 'connected') serverUiStates[session.serverId] = session.state
+  }
 
   // 独立窗口：把服务器名写进标签页标题，任务栏里好区分（普通面板不动宿主标题）
   useEffect(() => {
@@ -839,23 +936,28 @@ export function App(props) {
         e(Btn, { variant: 'outline', icon: 'server', onClick: toggleServers }, '打开服务器列表')
       )
     )
-  } else if (
-    (selectedState && selectedState.status === 'connected') ||
-    (selectedState && selectedState.status === 'retrying')
-  ) {
-    // retrying 时保持工作台挂载：终端历史仍在，横幅显示重连进度与「停止重试」
-    // key=serverId：切换服务器（或独立窗口打开另一台）时重建工作台，避免上一台的标签串台
-    mainBody = e(Workspace, {
-      key: selected.id,
-      server: selected,
-      state: selectedState,
-      onToast: toast,
-      filesOpen,
-      registerOpenFile
-    })
-  } else {
-    mainBody = e(ConnectStage, { server: selected, state: selectedState, onToast: toast })
+  } else if (!activeSession) {
+    mainBody = e(ConnectStage, { server: selected, state: null, onToast: toast, onCreateSession: createSession })
   }
+
+  const sessionViews = sessionList.map(session => {
+    const server = servers.find(item => item.id === session.serverId)
+    if (!server) return null
+    const visible = session.connectionId === activeConnectionId
+    return e('div', { key: session.connectionId, className: 'lssh-session-workspace', hidden: !visible },
+      e(Workspace, {
+        server,
+        connectionId: session.connectionId,
+        fileScope: sessionFileScope(server.id, session.connectionId),
+        state: session.state,
+        visible,
+        onToast: toast,
+        filesOpen: visible && filesOpen,
+        onDocumentsChange: hasDocuments => openDocumentsRef.current.set(session.connectionId, hasDocuments),
+        isSessionClosed: () => closingSessionsRef.current.has(session.connectionId),
+        registerOpenFile: registerOpenFile(session.connectionId)
+      }))
+  })
 
   // 远程文件栏只在对当前服务器有可用会话时出现（浏览远端文件本身就需要 SSH 连接）
   const canBrowseFiles = !!(selected && selectedState && (selectedState.status === 'connected' || selectedState.status === 'retrying'))
@@ -872,7 +974,8 @@ export function App(props) {
             style: { width: filesWidth + 'px', flexBasis: filesWidth + 'px', maxWidth: FILES_WIDTH_MAX + 'px' }
           },
           e(FilesPanel, {
-            serverId: selected.id,
+            key: activeSession.connectionId,
+            serverId: sessionFileScope(selected.id, activeSession.connectionId),
             initialPath: undefined,
             compact: true,
             onOpenFile: openFileFromDock,
@@ -906,18 +1009,37 @@ export function App(props) {
           { className: 'lssh-drawer-body' },
           e(ServersPage, {
             servers,
-            states,
+            states: serverUiStates,
             selectedId,
             loading,
             headless: true,
             error: loadError ? errorText(loadError) : null,
             onSelect: selectServer,
+            onCreateSession: createSession,
             onReload: () => load('reload'),
             onToast: toast
           })
         )
       )
     : null
+
+  const sessionTabs = e('div', { className: 'lssh-session-tabs', role: 'tablist', 'aria-label': 'SSH 会话' },
+    sessionList.map(session => {
+      const server = servers.find(item => item.id === session.serverId)
+      const title = server?.name || server?.host || session.serverId
+      const meta = statusMeta(session.state?.status)
+      return e('div', {
+        key: session.connectionId,
+        className: 'lssh-session-tab' + (session.connectionId === activeConnectionId ? ' is-active' : ''),
+        role: 'tab', tabIndex: 0, 'aria-selected': session.connectionId === activeConnectionId,
+        onClick: () => activateSession(session),
+        onKeyDown: event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); activateSession(session) } }
+      },
+      e('span', { className: 'lssh-state-dot ' + meta.dot, title: meta.label }),
+      e('span', { className: 'lssh-session-tab-title', title }, title),
+      e(IconBtn, { icon: 'close', title: '关闭 SSH 会话', onClick: event => { event.stopPropagation(); void closeSession(session.connectionId) } }))
+    }),
+    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: () => setServersOpen(true), 'data-lssh-drawer-toggle': '1' }) : null)
 
   return e(
     'div',
@@ -985,27 +1107,20 @@ export function App(props) {
                 { size: 'sm', variant: 'outline', icon: 'close', onClick: closeWindow },
                 '关闭窗口'
               )
-            : selected
-              ? e(
-                  Btn,
-                  {
-                    size: 'sm',
-                    variant: 'outline',
-                    icon: 'plugOff',
-                    onClick: () => disconnectAndBack(selected)
-                  },
-                  '断开并返回列表'
-                )
+            : activeSession
+              ? e(Btn, { size: 'sm', variant: 'outline', icon: 'plugOff', onClick: () => void closeSession(activeSession.connectionId) }, '关闭会话')
               : null
         )
       ),
+      sessionTabs,
       banners.length ? e('div', { className: 'lssh-shell-banners' }, banners) : null,
-      e('div', { className: 'lssh-body' }, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody)),
+      e('div', { className: 'lssh-body' }, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews)),
       drawerNode
     ),
     hostkeyNode,
     authNode,
-    createNode
+    createNode,
+    confirmCloseNode
   )
 }
 
