@@ -3,7 +3,13 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
-import { listLinuxPorts, openLinuxPort } from '../lib/serial-linux.js'
+import { isLinuxSerialPath, listLinuxPorts, openLinuxPort } from '../lib/serial-linux.js'
+import { createSerialManager } from '../lib/serial.js'
+import { registerAiTools } from '../lib/ai-tools.js'
+
+assert.equal(isLinuxSerialPath('/tmp/link-to-ttyUSB0'), false)
+assert.equal(isLinuxSerialPath('/dev/ttyUSB0'), true)
+assert.equal(isLinuxSerialPath('/dev/serial/by-id/usb-device'), true)
 
 const python = String.raw`
 import os, pty, sys, json, select
@@ -28,6 +34,9 @@ for line in sys.stdin:
         break
 `
 const child = spawn('python3', ['-u', '-c', python], { stdio: ['pipe', 'pipe', 'pipe'] })
+const childExit = once(child, 'exit')
+let stage = 'startup'
+const watchdog = setTimeout(() => { child.kill('SIGKILL'); console.error('Serial PTY test timed out at ' + stage); process.exit(1) }, 20000)
 let stderr = ''
 child.stderr.on('data', chunk => { stderr += chunk })
 const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -53,6 +62,7 @@ try {
   assert.ok(Array.isArray(listed))
   assert.ok(listed.every(item => typeof item.path === 'string' && typeof item.label === 'string'))
   await assert.rejects(openLinuxPort(options, handlers), /path/i)
+  await assert.rejects(openLinuxPort(options, handlers, { allowPty: true, expectedRdev: 'invalid' }), /changed/i)
   for (const badPath of ['/dev/null', '/dev/ttyUSB0/../null', '/dev/serial/by-id/../x', path + '/x']) {
     await assert.rejects(openLinuxPort({ ...options, path: badPath }, handlers, { allowPty: true }))
   }
@@ -62,6 +72,7 @@ try {
   await assert.rejects(openLinuxPort({ ...options, baudRate: 12345 }, handlers, { allowPty: true }), /stty/i)
   let received = Buffer.alloc(0)
   const closes = []
+  stage = 'open and exchange'
   port = await openLinuxPort(options, {
     onData(data) { received = Buffer.concat([received, data]) },
     onClose(error) { closes.push(error) },
@@ -73,19 +84,40 @@ try {
   const outbound = Buffer.from([255, 0, 10, 13, 42, 128])
   await Promise.all([port.write(outbound.subarray(0, 3)), port.write(outbound.subarray(3))])
   assert.equal((await command({ op: 'read', length: outbound.length })).data, outbound.toString('hex'))
+  stage = 'close first port'
   await Promise.all([port.close(), port.close()])
   assert.deepEqual(closes, [null])
   await assert.rejects(port.write(Buffer.from('x')), /closed/i)
   port = undefined
+  stage = 'AI tools over real PTY'
+  let serialId = 0
+  const hub = { fail: (code, message) => Object.assign(new Error(message), { code }), newId: () => 'test-' + ++serialId, emit() {}, services: {} }
+  const manager = createSerialManager(hub, { platform: 'linux', canonicalize: async value => value, backend: { list: async () => [{ path }], open: (value, callbacks) => openLinuxPort(value, callbacks, { allowPty: true }) } })
+  hub.services.serial = manager
+  const tools = new Map()
+  let gate
+  const disposeTools = registerAiTools({ tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } }, on(_name, listener) { gate = listener; return () => {} } }, hub)
+  try {
+    const session = await tools.get('serial_open').execute(options)
+    assert.equal((await gate({ name: 'serial_write' }, async () => ({ kind: 'allow' }))).kind, 'ask')
+    await command({ op: 'send', data: Buffer.from('device ready').toString('hex') })
+    await waitFor(() => manager.read({ id: session.id, cursor: 0 }).cursor >= 12)
+    assert.equal((await tools.get('serial_read').execute({ id: session.id, cursor: 0 })).text, 'device ready')
+    await tools.get('serial_write').execute({ id: session.id, text: 'hello\r' })
+    assert.equal((await command({ op: 'read', length: 6 })).data, Buffer.from('hello\r').toString('hex'))
+    await tools.get('serial_close').execute({ id: session.id })
+  } finally { disposeTools(); manager.dispose() }
   let disconnected
+  stage = 'open and unplug second port'
   port = await openLinuxPort(options, { onData() {}, onClose(error) { disconnected = error } }, { allowPty: true })
   await command({ op: 'hangup' })
   await waitFor(() => disconnected !== undefined)
   assert.ok(disconnected instanceof Error)
   await port.close()
   port = undefined
+  stage = 'waiting for test peer'
   child.stdin.end()
-  const [code, signal] = await once(child, 'exit')
+  const [code, signal] = await childExit
   assert.equal(code, 0, `Python exited with ${code || signal}: ${stderr}`)
   console.log('Linux serial PTY tests passed')
 } finally {
@@ -93,6 +125,7 @@ try {
   child.stdin.destroy()
   if (child.exitCode === null && child.signalCode === null) {
     child.kill('SIGKILL')
-    await once(child, 'exit')
+    await childExit
   }
+  clearTimeout(watchdog)
 }

@@ -129,6 +129,8 @@ const waitConnected = async (serverId, timeoutMs = 20000) => {
 }
 
 try {
+  const serial = await rpc('serial.sessions')
+  check('serial.sessions 可用且版本化', Array.isArray(serial.sessions) && typeof serial.epoch === 'string' && Number.isSafeInteger(serial.revision))
   const draft = { name: 'bundle', host: '127.0.0.1', port: MOCK_PORT, username: 'tester', auth: 'password' }
 
   // 1) 测试连接：握手 + 认证，证明内联 ssh2 可用

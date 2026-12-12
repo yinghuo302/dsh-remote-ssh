@@ -1,7 +1,7 @@
 {
   "name": "dsh-remote-ssh",
   "version": "1.3.1-dev.0",
-  "description": "远程 SSH 工作台：服务器管理、多标签终端（分屏）、远程文件浏览与传输、在线编辑与媒体预览，全部内嵌在 DeepSeek Harness 里。",
+  "description": "远程 SSH 与宿主串口工作台：服务器管理、多标签终端、远程文件浏览与传输、在线编辑与媒体预览。",
   "type": "module",
   "main": "./host/index.js",
   "exports": {
@@ -79,6 +79,7 @@
     "check": "node scripts/check-bundle.mjs",
     "test:system": "node scripts/check-system.mjs",
     "test:agent": "node scripts/test-ssh-agent.mjs",
+    "test:serial": "node scripts/test-serial-manager.mjs && node scripts/test-serial-windows.mjs && node scripts/test-serial-ui-state.mjs && node scripts/test-serial-linux.mjs",
     "test:workbench": "node scripts/test-workbench-ui.mjs",
     "test:ai": "node scripts/test-ai-tools.mjs && node scripts/test-isolation.mjs && node scripts/test-ui-sessions.mjs && node scripts/test-sftp-lazy.mjs && node scripts/test-session-ui.mjs",
     "test:release": "node --test scripts/test-release.mjs scripts/test-release-version.mjs scripts/test-release-git.mjs scripts/test-release-workflow.mjs",

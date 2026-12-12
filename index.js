@@ -24,6 +24,7 @@ import * as modTransfers from './lib/transfers.js'
 import * as modMedia from './lib/media.js'
 import * as modPopout from './lib/popout.js'
 import * as modSystem from './lib/system.js'
+import * as modSerial from './lib/serial.js'
 import { registerAiTools } from './lib/ai-tools.js'
 
 export const name = 'dsh-remote-ssh'
@@ -44,6 +45,7 @@ const MODULES = [
   ['media', modMedia],
   ['popout', modPopout],
   ['system', modSystem],
+  ['serial', modSerial],
 ]
 
 // 早期预览版用过的目录名，升级后把配置搬过来（只搬凭据/配置，不搬缓存与日志）。

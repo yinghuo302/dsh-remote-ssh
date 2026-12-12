@@ -230,7 +230,25 @@ export function Empty({ icon = 'folder', title, hint, children }) {
 }
 
 // ── Modal ───────────────────────────────────────────────────────────────────
-export function Modal({ title, subtitle, children, footer, onClose, width = 520, bodyClassName, footerClassName }) {
+export function Modal({ title, subtitle, children, footer, onClose, width = 520, bodyClassName, footerClassName, trapFocus = false }) {
+  const dialogRef = useRef(null)
+  useEffect(() => {
+    if (!trapFocus) return undefined
+    const previous = document.activeElement
+    const timer = window.setTimeout(() => {
+      const root = dialogRef.current
+      const target = root?.querySelector('input:not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled])') || root
+      target?.focus()
+    }, 0)
+    return () => { window.clearTimeout(timer); if (previous?.isConnected) previous.focus() }
+  }, [trapFocus])
+  const trapTab = event => {
+    if (!trapFocus || event.key !== 'Tab') return
+    const items = Array.from(dialogRef.current?.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])') || [])
+    if (!items.length) { event.preventDefault(); dialogRef.current?.focus(); return }
+    if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items.at(-1).focus() }
+    else if (!event.shiftKey && document.activeElement === items.at(-1)) { event.preventDefault(); items[0].focus() }
+  }
   useEffect(() => {
     const onKey = (event) => {
       if (event.key === 'Escape') {
@@ -246,7 +264,7 @@ export function Modal({ title, subtitle, children, footer, onClose, width = 520,
     { className: 'lssh-modal-backdrop', onMouseDown: (event) => event.target === event.currentTarget && onClose && onClose() },
     e(
       'div',
-      { className: 'lssh-modal', style: { width }, role: 'dialog', 'aria-modal': 'true' },
+      { ref: dialogRef, className: 'lssh-modal', style: { width }, role: 'dialog', 'aria-modal': 'true', 'aria-label': title || undefined, tabIndex: -1, onKeyDown: trapTab },
       e(
         'div',
         { className: 'lssh-modal-head' },

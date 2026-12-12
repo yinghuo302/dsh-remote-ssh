@@ -11,6 +11,14 @@ let state = 'disconnected'
 let seenSignal
 const hub = { services: {
   store: { read: () => ({ servers: [{ id: 'one', host: 'example', username: 'u', secret: { password: 'secret-ciphertext' } }] }) },
+  serial: {
+    listPorts: async () => ({ ports: [{ path: 'COM1' }] }),
+    list: () => ({ sessions: [{ id: 'serial_1' }] }),
+    open: async options => ({ id: 'serial_1', path: options.path }),
+    read: () => ({ id: 'serial_1', data: Buffer.from('ok').toString('base64'), cursor: 2, dropped: false }),
+    write: async ({ data }) => ({ bytes: Buffer.from(data, 'base64').length }),
+    close: async () => ({ closed: true })
+  },
   aiSsh: {
     getState: () => ({ status: state }),
     connect: () => { state = 'connecting'; return { status: state } },
@@ -19,7 +27,7 @@ const hub = { services: {
   }
 } }
 const dispose = registerAiTools(ctx, hub)
-assert.equal(tools.size, 4)
+assert.equal(tools.size, 10)
 const list = await tools.get('ssh_list_servers').execute()
 assert.equal(list.servers[0].id, 'one')
 assert.ok(!JSON.stringify(list).includes('secret-ciphertext'))
@@ -32,6 +40,9 @@ assert.equal(seenSignal, signal)
 assert.equal((await tools.get('ssh_disconnect').execute({ serverId: 'one' })).state.status, 'disconnected')
 assert.equal((await gate({ name: 'ssh_exec' }, async () => ({ kind: 'allow' }))).kind, 'ask')
 assert.equal((await gate({ name: 'ssh_connect' }, async () => ({ kind: 'deny', reason: 'policy' }))).kind, 'deny')
+for (const name of ['serial_list_ports', 'serial_list_sessions', 'serial_open', 'serial_read', 'serial_write', 'serial_close']) assert.equal((await gate({ name }, async () => ({ kind: 'allow' }))).kind, 'ask')
+assert.equal((await tools.get('serial_read').execute({ id: 'serial_1' })).text, 'ok')
+assert.equal((await tools.get('serial_write').execute({ id: 'serial_1', text: 'abc' })).bytes, 3)
 assert.equal((await gate({ name: 'other' }, async () => ({ kind: 'allow' }))).kind, 'allow')
 dispose()
 assert.equal(tools.size, 0)

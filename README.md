@@ -48,6 +48,14 @@ dsh plugin --profile desktop add dsh-remote-ssh
 
 本地源码安装：在插件管理器中选择本目录，或使用 `dsh plugin --profile <profile> add /path/to/dsh-remote-ssh`。请勿安装 npm 上同名原版来替代本地修改版。
 
+## 宿主机串口
+
+在工作台会话栏点击「串口」，选择或输入运行 DSH 的机器上的设备，设置波特率、数据位、校验位、停止位和 RTS/CTS 后连接。默认 **115200、8N1、无流控**；连接以独立终端标签显示，不提供 SSH 文件或磁盘功能。串口在远端主机、容器或 WSL 时，设备必须能被运行 DSH 的进程访问；浏览器电脑上的串口不会自动映射到远程宿主。
+
+Linux 支持 `/dev/ttyUSB*`、`/dev/ttyACM*`、`/dev/ttyS*`、`/dev/ttyAMA*`、`/dev/ttyTHS*`、`/dev/rfcomm*` 及指向这些设备的 `/dev/serial/by-id/*`，需要可用的 `stty`、`/proc` 和设备访问权限；不自动提权或更改用户组。Windows 使用 `COM1`–`COM4096` 和系统 Windows PowerShell 5.1/.NET `SerialPort`；具体驱动、虚拟 COM 与物理设备仍需在目标机器验收。无需额外安装 npm 原生模块。
+
+AI 可在审批后使用 `serial_list_ports`、`serial_list_sessions`、`serial_open`、`serial_read`、`serial_write` 和 `serial_close`；与工作台共享同一串口及输出，关闭连接会影响双方。打开或写入可能复位或控制设备，输出可能包含密码等敏感信息。插件不自动重连、重发或将串口数据写盘；数据仅在有界内存中保留，读者落后时会提示丢失。此功能面向交互式文本，不保证二进制或长时间日志无损传输。Linux 仅防止本插件重复打开，**不保证其他进程不能同时打开设备**。
+
 ## 功能
 
 | 模块 | 内容 |
@@ -103,7 +111,7 @@ UI 会话与 AI 连接均使用所选服务器的 agent。只请求 agent 签名
 
 - 密码、私钥口令、粘贴的私钥：优先用 Electron `safeStorage`（Windows DPAPI）加密；不可用时回退 **AES-256-GCM + scrypt**，密钥由本机信息派生并存放于数据目录下的 `.key`（`0600`）。**任何凭据都不会返回给浏览器渲染层**，界面只能看到「是否已保存」。
 - 主机指纹按 TOFU 处理：首次连接弹窗确认并锁定；指纹变化会阻断连接（可在确认风险后重新锁定）。
-- 所有 RPC 走宿主已认证的同源路由（`/dsh-remote-ssh/*`），带 Origin 同源校验；媒体预览也走同源 HTTP + Range，不使用 `file://`。
+- RPC 使用宿主路由（`/dsh-remote-ssh/*`）并检查 Origin；串口 RPC 还要求提供同源 Origin。Origin 校验不是用户身份认证：请确保只有可信用户能访问 DSH Web 服务，不要将其暴露给不可信网络。媒体预览使用 HTTP + Range，不使用 `file://`。
 - 除你主动连接的 SSH 服务器外，插件不与任何外部服务通信。
 
 ## 数据位置

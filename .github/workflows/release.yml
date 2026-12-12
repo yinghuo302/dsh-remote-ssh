@@ -124,6 +124,7 @@ jobs:
           npm run build
           npm run test:ai
           npm run test:agent
+          npm run test:serial
           npm run test:workbench
           npm run test:release
           npm run test:system
@@ -148,8 +149,39 @@ jobs:
             ${{ runner.temp }}/release-notes.md
           if-no-files-found: error
 
+  serial-windows:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify tagged source and Windows serial support
+        shell: pwsh
+        env:
+          VERIFIED_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:VERIFIED_COMMIT) { throw 'Tag commit mismatch' }
+          node scripts/test-serial-manager.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-serial-windows.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-serial-ui-state.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --input-type=module -e "import('./lib/serial-windows.js').then(async m => { const ports = await m.listWindowsPorts(); console.log('Windows serial enumeration:', ports.length) })"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DSH_TEST_SCRIPT = node --input-type=module -e "import('./lib/serial-windows.js').then(m => process.stdout.write(Buffer.from(m.WINDOWS_BRIDGE_SCRIPT, 'utf16le').toString('base64')))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoLogo -NoProfile -NonInteractive -Command '[void][scriptblock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($env:DSH_TEST_SCRIPT)))'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   release:
-    needs: [prepare, verify]
+    needs: [prepare, verify, serial-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

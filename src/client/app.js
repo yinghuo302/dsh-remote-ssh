@@ -15,6 +15,8 @@ import { emitTermEvent, markServerTerminalsDead, forgetConnection } from './term
 import { sessionFileScope } from './file-scope.js'
 import { markClosedSession, nextActiveSession, updateSessionPanel } from './session-tabs.js'
 import { pendingMap, updatePending } from './pending-requests.js'
+import { SerialDialog, SerialWorkspace } from './serial-ui.js'
+import { applySerialEvent, isNewSerialEvent, canApplySerialSnapshot, readStableSerialSnapshot, canActivateOpenedSerial } from './serial-state.js'
 
 const CSS = `
 .lssh-shell{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;height:100%;overflow:hidden}
@@ -229,6 +231,13 @@ export function App(props) {
   const [servers, setServers] = useState([])
   const [states, setStates] = useState({})
   const [uiSessions, setUiSessions] = useState({})
+  const [serialSessions, setSerialSessions] = useState({})
+  const [activeSerialId, setActiveSerialId] = useState(null)
+  const [serialDialogOpen, setSerialDialogOpen] = useState(false)
+  const serialRevision = useRef(0)
+  const serialServerRevision = useRef(0)
+  const serialServerEpoch = useRef(null)
+  const serialSyncSequence = useRef(0)
   const [activeConnectionId, setActiveConnectionId] = useState(() => standalone
     ? new URLSearchParams(window.location.search).get('connection') || null
     : readStored(ACTIVE_SESSION_KEY, '') || null)
@@ -333,15 +342,41 @@ export function App(props) {
 
   const loadRef = useRef(load)
   loadRef.current = load
+  const syncSerial = useCallback(async () => {
+    if (standaloneRef.current) return
+    const sequence = ++serialSyncSequence.current
+    try {
+      const snapshot = await readStableSerialSnapshot(() => rpc('serial.sessions'), () => serialRevision.current)
+      if (!mountedRef.current || sequence !== serialSyncSequence.current) return null
+      if (canApplySerialSnapshot(snapshot, serialServerEpoch.current, serialServerRevision.current)) {
+        serialServerEpoch.current = snapshot.epoch
+        serialServerRevision.current = snapshot.revision
+        setSerialSessions(snapshot.sessions)
+        return snapshot.sessions
+      }
+      window.setTimeout(() => { if (mountedRef.current) void syncSerial() }, 250)
+    } catch (error) {
+      report('app', '串口会话状态读取失败', { message: errorText(error) })
+    }
+    return null
+  }, [])
 
   // 首次挂载：拉取列表与状态
   useEffect(() => {
     mountedRef.current = true
     load('mount')
+    void syncSerial()
     return () => {
       mountedRef.current = false
     }
-  }, [load])
+  }, [load, syncSerial])
+
+  // SSE may drop a state frame without disconnecting; snapshots repair the view.
+  useEffect(() => {
+    if (standalone) return undefined
+    const timer = window.setInterval(() => { void syncSerial() }, 5000)
+    return () => window.clearInterval(timer)
+  }, [standalone, syncSerial])
 
   // 唯一的 SSE 订阅
   useEffect(() => {
@@ -370,6 +405,19 @@ export function App(props) {
       switch (event.type) {
         case 'hello': {
           report('app', '事件流已建立', { at: event.at })
+          return
+        }
+        case 'serial-state': {
+          if (standaloneRef.current) return
+          if (event.epoch !== serialServerEpoch.current) { void syncSerial(); return }
+          if (!isNewSerialEvent(event, serialServerEpoch.current, serialServerRevision.current)) return
+          const gap = event.revision > serialServerRevision.current + 1
+          serialServerRevision.current = event.revision
+          if (gap) void syncSerial()
+          serialRevision.current += 1
+          const serial = event.serial
+          setSerialSessions(current => applySerialEvent(current, event))
+          if (event.removed) setActiveSerialId(current => current === serial.id ? null : current)
           return
         }
         case 'ui-session-state': {
@@ -494,6 +542,7 @@ export function App(props) {
           setSseStatus(status)
           report('app', '事件流状态', { status })
           if (status === 'open') {
+            void syncSerial()
             if (openedBefore) {
               report('app', '事件流已重连，重新同步状态')
               loadRef.current('sse-reopen')
@@ -528,6 +577,7 @@ export function App(props) {
     (server) => {
       if (!server) return
       setSelectedId(server.id)
+      setActiveSerialId(null)
       setActiveConnectionId(null)
       if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, '')
       setFilesOpen(false)
@@ -544,12 +594,14 @@ export function App(props) {
     setUiSessions(current => ({ ...current, [id]: { ...created, ...current[id] } }))
     setSelectedId(server.id)
     rememberSelected(server.id)
+    setActiveSerialId(null)
     setActiveConnectionId(id)
     if (!standaloneRef.current) writeStored(ACTIVE_SESSION_KEY, id)
     setFilesOpen(false)
   }, [rememberSelected])
 
   const activateSession = useCallback((session) => {
+    setActiveSerialId(null)
     setActiveConnectionId(session.connectionId)
     setSelectedId(session.serverId)
     rememberSelected(session.serverId)
@@ -584,6 +636,16 @@ export function App(props) {
       closeRequestsRef.current.delete(connectionId)
     }
   }, [rememberSelected, confirmClose])
+
+  const closeSerial = useCallback(async id => {
+    const accepted = await confirmClose({ title: '关闭串口会话', message: '关闭后工作台与 AI 都将无法继续使用该连接。', confirmText: '关闭串口', danger: true })
+    if (!accepted) return
+    try {
+      await rpc('serial.close', { id })
+      setSerialSessions(current => { const next = { ...current }; delete next[id]; return next })
+      setActiveSerialId(current => current === id ? null : current)
+    } catch (error) { toastRef.current.error('关闭串口失败：' + errorText(error)) }
+  }, [confirmClose])
 
   // 空态里的主按钮：开抽屉 + 直接弹新建对话框
   const openCreateServer = useCallback(() => {
@@ -732,7 +794,8 @@ export function App(props) {
 
   const refreshClick = useCallback(() => {
     load('manual')
-  }, [load])
+    void syncSerial()
+  }, [load, syncSerial])
 
   // 切回对话：不做破坏性操作（不断开连接），只切宿主面板；失败只 toast。
   const switchToConversation = useCallback(() => {
@@ -750,8 +813,9 @@ export function App(props) {
     }
   }, [layoutCtx, toast])
 
-  const activeSession = uiSessions[activeConnectionId] || null
-  const selected = servers.find((item) => item.id === (activeSession?.serverId || selectedId)) || null
+  const activeSerial = serialSessions[activeSerialId] || null
+  const activeSession = activeSerial ? null : uiSessions[activeConnectionId] || null
+  const selected = activeSerial ? null : servers.find((item) => item.id === (activeSession?.serverId || selectedId)) || null
   const selectedState = activeSession?.state || null
   const selectedMeta = statusMeta(selectedState && selectedState.status)
   const sessionList = Object.values(uiSessions).filter(session => !standalone || session.connectionId === activeConnectionId)
@@ -855,7 +919,9 @@ export function App(props) {
   }
 
   let mainBody = null
-  if (standalone && !selected && !loading) {
+  if (activeSerial) {
+    mainBody = null
+  } else if (standalone && !selected && !loading) {
     // 独立窗口只服务一台服务器：找不到就别给「选择服务器」的空态（这里没有列表）
     mainBody = e(
       'div',
@@ -918,7 +984,7 @@ export function App(props) {
   const sessionViews = sessionList.map(session => {
     const server = servers.find(item => item.id === session.serverId)
     if (!server) return null
-    const visible = session.connectionId === activeConnectionId
+    const visible = !activeSerial && session.connectionId === activeConnectionId
     return e('div', { key: session.connectionId, className: 'lssh-session-workspace', hidden: !visible },
       e(Workspace, {
         server,
@@ -935,6 +1001,8 @@ export function App(props) {
         registerOpenFile: registerOpenFile(session.connectionId)
       }))
   })
+
+  const serialViews = !standalone ? Object.values(serialSessions).map(session => e(SerialWorkspace, { key: session.id, session, visible: session.id === activeSerialId, onMissing: syncSerial })) : null
 
   // 远程文件栏只在对当前服务器有可用会话时出现（浏览远端文件本身就需要 SSH 连接）
   const canBrowseFiles = !!(selected && selectedState && (selectedState.status === 'connected' || selectedState.status === 'retrying'))
@@ -1002,15 +1070,15 @@ export function App(props) {
 
   const activePanels = sessionPanels[activeConnectionId] || {}
   const sessionTabs = e('div', { className: 'lssh-session-bar' },
-    e('div', { className: 'lssh-session-tabs', role: 'tablist', 'aria-label': 'SSH 会话' },
+    e('div', { className: 'lssh-session-tabs', role: 'tablist', 'aria-label': '连接会话' },
     sessionList.map(session => {
       const server = servers.find(item => item.id === session.serverId)
       const title = server?.name || server?.host || session.serverId
       const meta = statusMeta(session.state?.status)
       return e('div', {
         key: session.connectionId,
-        className: 'lssh-session-tab' + (session.connectionId === activeConnectionId ? ' is-active' : ''),
-        role: 'tab', tabIndex: 0, 'aria-selected': session.connectionId === activeConnectionId,
+        className: 'lssh-session-tab' + (!activeSerial && session.connectionId === activeConnectionId ? ' is-active' : ''),
+        role: 'tab', tabIndex: 0, 'aria-selected': !activeSerial && session.connectionId === activeConnectionId,
         onClick: () => activateSession(session),
         onKeyDown: event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); activateSession(session) } }
       },
@@ -1018,7 +1086,18 @@ export function App(props) {
       e('span', { className: 'lssh-session-tab-title', title }, title),
       e(IconBtn, { icon: 'close', title: '关闭 SSH 会话', onClick: event => { event.stopPropagation(); void closeSession(session.connectionId) } }))
     }),
-    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: () => setServersOpen(true) }) : null),
+    !standalone ? Object.values(serialSessions).map(session => e('div', {
+      key: session.id,
+      className: 'lssh-session-tab' + (session.id === activeSerialId ? ' is-active' : ''),
+      role: 'tab', tabIndex: 0, 'aria-selected': session.id === activeSerialId,
+      onClick: () => { setActiveSerialId(session.id); setFilesOpen(false) },
+      onKeyDown: event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setActiveSerialId(session.id); setFilesOpen(false) } }
+    },
+    e(Icon, { name: 'terminal', size: 13 }),
+    e('span', { className: 'lssh-session-tab-title', title: session.path }, session.path),
+    e(IconBtn, { icon: 'close', title: '关闭串口会话', onClick: event => { event.stopPropagation(); void closeSerial(session.id) } }))) : null,
+    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: () => setServersOpen(true) }) : null,
+    !standalone ? e(Btn, { size: 'sm', variant: 'ghost', icon: 'plug', onClick: () => setSerialDialogOpen(true) }, '串口') : null),
     e('div', { className: 'lssh-session-actions' },
       e(IconBtn, { icon: 'hist', title: '快捷命令', disabled: !activeSession, active: !!activePanels.quick, onClick: () => setSessionPanel(activeConnectionId, 'quick') }),
       e(IconBtn, { icon: 'disk', title: activePanels.disks ? '收起磁盘与内存' : '展开磁盘与内存', disabled: !activeSession, active: !!activePanels.disks, onClick: () => setSessionPanel(activeConnectionId, 'disks') }),
@@ -1061,7 +1140,7 @@ export function App(props) {
           'div',
           { className: 'lssh-shell-title' },
           // 不再放图标：左侧两个导航按钮（服务器 / 文件）已经表达得很清楚，标题里再放图标会显得重复
-          e('span', { className: 'lssh-shell-name' }, selected ? selected.name || selected.host : '远程工作台'),
+          e('span', { className: 'lssh-shell-name' }, activeSerial ? '串口 · ' + activeSerial.path : selected ? selected.name || selected.host : '远程工作台'),
           selected
             ? e(
                 'span',
@@ -1092,18 +1171,27 @@ export function App(props) {
                 { size: 'sm', variant: 'outline', icon: 'close', onClick: closeWindow },
                 '关闭窗口'
               )
-            : activeSession
-              ? e(Btn, { size: 'sm', variant: 'outline', icon: 'plugOff', onClick: () => void closeSession(activeSession.connectionId) }, '关闭会话')
-              : null
+            : activeSerial
+              ? e(Btn, { size: 'sm', variant: 'outline', icon: 'plugOff', onClick: () => void closeSerial(activeSerial.id) }, '关闭串口')
+              : activeSession
+                ? e(Btn, { size: 'sm', variant: 'outline', icon: 'plugOff', onClick: () => void closeSession(activeSession.connectionId) }, '关闭会话')
+                : null
         )
       ),
       sessionTabs,
       banners.length ? e('div', { className: 'lssh-shell-banners' }, banners) : null,
-      e('div', { className: 'lssh-body' }, drawerNode, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews, e(TransfersDock, { onToast: toast, expanded: transfersOpen, onRunningChange: setRunningTransfers, servers })))
+      e('div', { className: 'lssh-body' }, drawerNode, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews, serialViews, e(TransfersDock, { onToast: toast, expanded: transfersOpen, onRunningChange: setRunningTransfers, servers })))
     ),
     hostkeyNode,
     authNode,
     createNode,
+    serialDialogOpen ? e(SerialDialog, { onClose: () => setSerialDialogOpen(false), onOpen: async session => {
+      const current = await syncSerial()
+      setSerialDialogOpen(false)
+      if (!canActivateOpenedSerial(current, session.id)) { toastRef.current.warn('串口状态已变化，请检查会话列表'); return }
+      setActiveSerialId(session.id)
+      setFilesOpen(false)
+    } }) : null,
     confirmCloseNode
   )
 }
