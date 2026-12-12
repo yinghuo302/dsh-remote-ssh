@@ -4,7 +4,8 @@ export function buildSavePayload(form, isEdit, server) {
     host: String(form.host).trim(),
     port: Number(form.port),
     username: String(form.username).trim(),
-    auth: form.auth === 'agent' ? 'agent' : form.auth === 'password' ? 'password' : 'key'
+    auth: form.auth === 'agent' ? 'agent' : form.auth === 'password' ? 'password' : 'key',
+    aiExecMode: ['shell', 'shell-pty'].includes(form.aiExecMode) ? form.aiExecMode : 'exec'
   }
   if (isEdit && server?.id) serverPayload.id = server.id
   if (form.auth === 'key' && String(form.keyPath).trim()) serverPayload.keyPath = String(form.keyPath).trim()

@@ -380,6 +380,7 @@ export function ServerDialog(props) {
       auth,
       keyPath: (server && server.keyPath) || '',
       agentSocket: (server && server.agentSocket) || '',
+      aiExecMode: ['shell', 'shell-pty'].includes(server?.aiExecMode) ? server.aiExecMode : 'exec',
       password: '',
       passphrase: '',
       privateKeyText: '',
@@ -724,6 +725,8 @@ export function ServerDialog(props) {
               })
             )
           : null,
+        e(Field, { label: 'AI 命令执行方式', className: 'is-full', hint: form.aiExecMode !== 'exec' ? '按所选方式直接执行，不自动探测或重试；PTY 会合并输出。' : '设备拒绝 exec 时，可手动选择独立 shell 模式。' },
+          e(Select, { value: form.aiExecMode, onChange: value => patch({ aiExecMode: value }), options: [{ value: 'exec', label: 'SSH exec（默认）' }, { value: 'shell-pty', label: '独立 shell + PTY（交互设备）' }, { value: 'shell', label: '独立 shell（无 PTY）' }] })),
         hasStoredSecrets
           ? e(
               'div',

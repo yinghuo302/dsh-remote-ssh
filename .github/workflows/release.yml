@@ -124,6 +124,7 @@ jobs:
           npm run build
           npm run test:ai
           npm run test:agent
+          npm run test:pty
           npm run test:serial
           npm run test:workbench
           npm run test:release

@@ -23,7 +23,7 @@ const hub = { services: {
     getState: () => ({ status: state }),
     connect: () => { state = 'connecting'; return { status: state } },
     disconnect: () => { state = 'disconnected'; return { status: state } },
-    exec: async (_id, command, signal) => { seenSignal = signal; return { code: 0, stdout: command, stderr: '', truncated: false } }
+    execForAi: async (_id, command, signal) => { seenSignal = signal; return { code: 0, stdout: command, stderr: '', truncated: false } }
   }
 } }
 const dispose = registerAiTools(ctx, hub)

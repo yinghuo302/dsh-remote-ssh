@@ -26,6 +26,8 @@ const form = { name: 'x', host: 'example.com', port: '22', username: 'u', auth: 
 const formPayload = buildSavePayload(form, true, { id: 'server' }).payload
 assert.equal(formPayload.server.auth, 'agent')
 assert.equal(formPayload.server.agentSocket, null)
+assert.equal(formPayload.server.aiExecMode, 'exec')
+assert.equal(buildSavePayload({ ...form, aiExecMode: 'shell-pty' }, true, { id: 'server' }).payload.server.aiExecMode, 'shell-pty')
 assert.equal(formPayload.clearPrivateKey, true)
 assert.equal(formPayload.clearPassword, true)
 assert.equal(formPayload.clearPassphrase, true)

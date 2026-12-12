@@ -19704,7 +19704,7 @@ var require_keygen = __commonJS({
       generateKeyPair: generateKeyPair_,
       generateKeyPairSync: generateKeyPairSync_,
       getCurves,
-      randomBytes: randomBytes3
+      randomBytes: randomBytes4
     } = __require("crypto");
     var { Ber } = require_lib();
     var bcrypt_pbkdf = require_bcrypt_pbkdf().pbkdf;
@@ -19968,7 +19968,7 @@ var require_keygen = __commonJS({
                 rounds = opts.rounds;
             }
             const gen = Buffer.allocUnsafe(cipher.keyLen + cipher.ivLen);
-            const salt = randomBytes3(SALT_LEN);
+            const salt = randomBytes4(SALT_LEN);
             const r = bcrypt_pbkdf(
               passphrase,
               passphrase.length,
@@ -20007,7 +20007,7 @@ var require_keygen = __commonJS({
           const kdfOptions = encrypted ? encrypted.kdfOptions : Buffer.alloc(0);
           const blockLen = encrypted ? encrypted.cipher.blockLen : 8;
           const parsed = parseDERs(keyType, pub, priv);
-          const checkInt = randomBytes3(4);
+          const checkInt = randomBytes4(4);
           const commentBin = Buffer.from(comment);
           const privBlobLen = 4 + 4 + parsed.priv.length + 4 + commentBin.length;
           let padding = [];
@@ -20639,7 +20639,7 @@ function createStore(hub) {
     cache2.set(spec.key, { value: parsed, mtimeMs: stat4.mtimeMs, size: stat4.size, persisted: true });
     return parsed;
   };
-  const write = (name2, value) => {
+  const write = (name2, value, options = {}) => {
     const spec = specFor(name2);
     const file = fileOf(spec);
     const snapshot = value === void 0 ? null : value;
@@ -20665,10 +20665,11 @@ function createStore(hub) {
         } catch {
         }
       }
-      cache2.set(spec.key, { value: snapshot, mtimeMs: 0, size: 0, persisted: false });
+      if (options.requirePersistence) cache2.delete(spec.key);
+      else cache2.set(spec.key, { value: snapshot, mtimeMs: 0, size: 0, persisted: false });
       hub.log("error", "store 写入失败：" + file + " — " + String(error && error.message || error));
     }
-    notify(spec.key, snapshot);
+    if (ok || !options.requirePersistence) notify(spec.key, snapshot);
     return ok;
   };
   const update = (name2, fn, fallback) => {
@@ -20989,7 +20990,9 @@ function loadServers(store) {
   return doc.servers.filter((item) => item && typeof item === "object" && typeof item.id === "string");
 }
 function writeServers(store, servers) {
-  store.write(DOC, { servers });
+  if (store.write(DOC, { servers }, { requirePersistence: true }) === false) {
+    throw new HubError("fs/write-failed", "服务器配置保存失败，修改未生效");
+  }
 }
 function findServerRecord(store, id2) {
   if (!id2) return null;
@@ -21055,6 +21058,7 @@ function buildServerView(record) {
     auth: record.auth === "key" || record.auth === "agent" ? record.auth : "password",
     keyPath: record.keyPath || null,
     agentSocket: record.agentSocket || null,
+    aiExecMode: ["shell", "shell-pty"].includes(record.aiExecMode) ? record.aiExecMode : "exec",
     passwordSet,
     passphraseSet,
     hasStoredKey: !!secret.privateKey,
@@ -21258,6 +21262,8 @@ function createServers(hub, services) {
     }
     if (!["key", "password", "agent"].includes(auth)) auth = "password";
     const agentSocket = normalizeAgentSocket(input.agentSocket !== void 0 ? input.agentSocket : existing?.agentSocket, hub);
+    const aiExecMode = input.aiExecMode === void 0 ? existing?.aiExecMode || "exec" : input.aiExecMode;
+    if (!["exec", "shell", "shell-pty"].includes(aiExecMode)) throw hub.fail("input/invalid", "AI 命令执行方式必须是 exec、shell 或 shell-pty");
     let name2 = typeof input.name === "string" ? input.name.trim().slice(0, MAX_NAME) : "";
     if (!name2) name2 = existing && existing.name || host;
     const now = Date.now();
@@ -21269,6 +21275,7 @@ function createServers(hub, services) {
     record.auth = auth;
     record.keyPath = keyPath;
     record.agentSocket = agentSocket;
+    record.aiExecMode = aiExecMode;
     record.secret = applySecret(payload, existing && existing.secret ? existing.secret : {}, secretsRef, hub);
     record.updatedAt = now;
     if (!record.createdAt) record.createdAt = now;
@@ -21767,6 +21774,175 @@ import { createHash as createHash3 } from "node:crypto";
 import { readFileSync as readFileSync4 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { join as join5 } from "node:path";
+
+// lib/ssh-shell-exec.js
+import { randomBytes as randomBytes3 } from "node:crypto";
+function buildShellPayload(command, nonce) {
+  if (typeof command !== "string" || command.includes("\0")) throw new Error("命令包含无效字符");
+  const bytes = Buffer.from(command, "utf8");
+  if (bytes.length > 65536) throw new Error("命令超过 shell 兼容模式的 64 KiB 上限");
+  const encoded2 = Array.from(bytes, (byte) => "\\0" + byte.toString(8).padStart(3, "0")).join("");
+  return `printf '\\036DSH_${nonce}_BEGIN\\037'; __dsh_cmd=$(printf '%bX' '${encoded2}'); __dsh_cmd=\${__dsh_cmd%X}; (eval "$__dsh_cmd") </dev/null; __dsh_status=$?; printf '\\036DSH_${nonce}_END:%d\\037' "$__dsh_status"; exit
+`;
+}
+function execInteractiveShell({ client, command, signal, timeoutMs, maxOutput, serverId: serverId2, fail: fail2, usePty = false }) {
+  return new Promise((resolve3, reject) => {
+    const nonce = randomBytes3(16).toString("hex");
+    let payload;
+    try {
+      payload = buildShellPayload(command, nonce);
+    } catch (error) {
+      reject(fail2("input/invalid", error.message, { serverId: serverId2 }));
+      return;
+    }
+    if (usePty && Buffer.byteLength(payload) > 3500) {
+      reject(fail2("ssh/shell-command-too-long", "PTY shell 兼容模式下命令过长，命令未发送", { serverId: serverId2 }));
+      return;
+    }
+    const begin = Buffer.from(`DSH_${nonce}_BEGIN`);
+    const end = Buffer.from(`DSH_${nonce}_END:`);
+    const chunks = [], errors = [];
+    let stdoutLength = 0, stderrLength = 0, truncated = false;
+    let pending = Buffer.alloc(0), phase = "begin", exitCode = null, trailingOutput = false;
+    let settled = false, stream = null, drainTimer = null;
+    const result = (incomplete) => ({ code: exitCode, stdout: Buffer.concat(chunks).toString("utf8"), stderr: Buffer.concat(errors).toString("utf8"), truncated, executionMode: "shell", outputMerged: usePty, outputIncomplete: incomplete || trailingOutput });
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (drainTimer) clearTimeout(drainTimer);
+      signal?.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve3(value);
+    };
+    const close = () => {
+      try {
+        stream?.close();
+      } catch {
+      }
+    };
+    const abort = () => {
+      finish(fail2("ssh/aborted", "命令已取消；远端进程可能仍在运行，不能自动重试", { serverId: serverId2 }));
+      close();
+    };
+    const timer = setTimeout(() => {
+      if (phase === "done") {
+        finish(null, result(true));
+        close();
+        return;
+      }
+      finish(fail2("ssh/timeout", "shell 兼容执行超时；远端进程可能仍在运行，不能自动重试", { serverId: serverId2 }));
+      close();
+    }, timeoutMs);
+    timer.unref?.();
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+    const append = (list, chunk, isError) => {
+      const used = isError ? stderrLength : stdoutLength;
+      const take = Math.max(0, Math.min(chunk.length, maxOutput - used));
+      if (take) list.push(chunk.subarray(0, take));
+      if (isError) stderrLength += take;
+      else stdoutLength += take;
+      if (take < chunk.length) truncated = true;
+    };
+    const parse = (chunk) => {
+      if (phase === "done") {
+        if (chunk.length) trailingOutput = true;
+        return;
+      }
+      pending = Buffer.concat([pending, chunk]);
+      if (phase === "begin") {
+        const at = pending.indexOf(begin);
+        if (at < 0) {
+          pending = pending.subarray(Math.max(0, pending.length - begin.length + 1));
+          return;
+        }
+        pending = pending.subarray(at + begin.length);
+        phase = "body";
+      }
+      if (phase === "body") {
+        const at = pending.indexOf(end);
+        if (at < 0) {
+          const flush = Math.max(0, pending.length - end.length + 1);
+          append(chunks, pending.subarray(0, flush), false);
+          pending = pending.subarray(flush);
+          return;
+        }
+        append(chunks, pending.subarray(0, at), false);
+        pending = pending.subarray(at + end.length);
+        phase = "status";
+      }
+      if (phase === "status") {
+        const at = pending.indexOf(31);
+        if (at < 0) {
+          if (pending.length > 3) {
+            finish(fail2("ssh/shell-protocol", "shell 返回的退出状态无效；命令可能已执行", { serverId: serverId2 }));
+            close();
+          }
+          return;
+        }
+        const value = pending.subarray(0, at).toString("ascii");
+        if (!/^(?:0|[1-9]\d{0,2})$/.test(value) || Number(value) > 255) {
+          finish(fail2("ssh/shell-protocol", "shell 返回的退出状态无效；命令可能已执行", { serverId: serverId2 }));
+          close();
+          return;
+        }
+        exitCode = Number(value);
+        phase = "done";
+        trailingOutput = pending.length > at + 1;
+        pending = Buffer.alloc(0);
+        drainTimer = setTimeout(() => {
+          finish(null, result(true));
+          close();
+        }, 1e3);
+        drainTimer.unref?.();
+      }
+    };
+    const onOpen = (error, channel) => {
+      if (settled) {
+        try {
+          channel?.close();
+        } catch {
+        }
+        return;
+      }
+      if (error) {
+        finish(fail2("ssh/shell-open-failed", "SSH 服务器拒绝 shell 请求：" + String(error.message || error), { serverId: serverId2 }));
+        return;
+      }
+      stream = channel;
+      channel.on("data", (chunk) => parse(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+      channel.stderr?.on("data", (chunk) => append(errors, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk), true));
+      channel.on("error", (error2) => {
+        finish(fail2("ssh/shell-failed", "shell 通道错误，命令可能已执行：" + String(error2.message || error2), { serverId: serverId2 }));
+        close();
+      });
+      channel.on("close", () => {
+        if (phase !== "done") {
+          finish(fail2("ssh/shell-incomplete", "shell 未返回完成标记；命令可能已执行，请勿自动重试", { serverId: serverId2 }));
+          return;
+        }
+        finish(null, result(false));
+      });
+      try {
+        channel.write(payload);
+      } catch (error2) {
+        finish(fail2("ssh/shell-failed", "shell 写入失败，命令可能已执行：" + String(error2.message || error2), { serverId: serverId2 }));
+        close();
+      }
+    };
+    try {
+      client.shell(usePty ? { term: "vt100", cols: 80, rows: 24 } : false, onOpen);
+    } catch (error) {
+      finish(fail2("ssh/shell-open-failed", String(error.message || error), { serverId: serverId2 }));
+    }
+  });
+}
+
+// lib/ssh.js
 var READY_TIMEOUT = 2e4;
 var KEEPALIVE_INTERVAL = 15e3;
 var KEEPALIVE_COUNT_MAX = 3;
@@ -22073,13 +22249,14 @@ function createSshManager(hub, services) {
     if (!session || !pending || !requestId || pending.requestId !== requestId) {
       throw hub.fail("input/invalid", "当前没有等待确认的主机指纹", { serverId: serverId2 });
     }
+    let fingerprintSaved = false;
     if (accept) {
       const fingerprint = { algo: pending.algo, sha256: pending.sha256, acceptedAt: Date.now() };
       session.trustedFingerprint = fingerprint;
       session.fingerprint = { algo: fingerprint.algo, sha256: fingerprint.sha256 };
       if (remember) {
         try {
-          setHostFingerprint(store(), serverId2, fingerprint);
+          fingerprintSaved = !!setHostFingerprint(store(), serverId2, fingerprint);
         } catch (error) {
           hub.log("warn", "保存主机指纹失败：" + messageOf(error));
         }
@@ -22105,8 +22282,9 @@ function createSshManager(hub, services) {
     hub.emit({ type: "hostkey", serverId: serverId2, requestId: pending.requestId, pending: null });
     hub.emit({
       type: "toast",
-      level: accept ? "info" : "warn",
-      message: accept ? remember ? "已信任并保存主机指纹" : "本次会话已信任该主机指纹（未保存）" : "已拒绝该主机指纹，连接取消"
+      kind: accept && remember && !fingerprintSaved ? "hostkey-save-failed" : void 0,
+      level: accept && (!remember || fingerprintSaved) ? "info" : "warn",
+      message: accept ? fingerprintSaved ? "已信任并保存主机指纹" : remember ? "本次会话已信任主机指纹，但保存失败；下次可能需要重新确认" : "本次会话已信任该主机指纹（未保存）" : "已拒绝该主机指纹，连接取消"
     });
     return { state: stateOf(session) };
   }
@@ -22467,7 +22645,7 @@ function createSshManager(hub, services) {
         } catch (error) {
           hub.log("warn", "更新 lastConnectedAt 失败：" + messageOf(error));
         }
-        void deriveHome(session);
+        if (!hub.isAiConnection) void deriveHome(session);
         settle(null);
         if (session.terminals.size > 0) void reopenTerminals(session);
       });
@@ -22811,7 +22989,7 @@ function createSshManager(hub, services) {
       }
     };
   }
-  function execRaw(session, command, timeoutMs, signal) {
+  function execRaw(session, command, timeoutMs, signal, requireExitStatus = false) {
     return new Promise((resolve3, reject) => {
       const client = session.client;
       if (!client || !session.connected) {
@@ -22886,7 +23064,8 @@ function createSshManager(hub, services) {
       try {
         client.exec(command, (error, channel) => {
           if (error) {
-            finish(mapClientError(session, error));
+            if (error.message === "Unable to exec") finish(hub.fail("ssh/exec-rejected", "SSH 服务器拒绝了 exec 请求；如服务器允许交互式 shell，可在服务器设置中手动选择 AI shell 兼容模式。此命令不会自动重试", { serverId: session.serverId }));
+            else finish(mapClientError(session, error));
             return;
           }
           if (settled) {
@@ -22897,6 +23076,10 @@ function createSshManager(hub, services) {
           channel.on("data", (chunk) => collect(out, chunk, outRoom));
           if (channel.stderr) channel.stderr.on("data", (chunk) => collect(err, chunk, errRoom));
           channel.on("close", (code, signal2) => {
+            if (requireExitStatus && typeof code !== "number" && !signal2) {
+              finish(hub.fail("ssh/exec-status-unknown", "SSH 服务器未返回退出状态；执行结果未知，不能自动重试", { serverId: session.serverId }));
+              return;
+            }
             finish(null, {
               code: typeof code === "number" ? code : signal2 ? -1 : 0,
               stdout: Buffer.concat(out).toString("utf8"),
@@ -22917,6 +23100,32 @@ function createSshManager(hub, services) {
     const session = sessions.get(serverId2);
     if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
     return execRaw(session, command, EXEC_TIMEOUT, signal);
+  }
+  async function execForAi(serverId2, command, signal) {
+    const deadline = Date.now() + EXEC_TIMEOUT;
+    if (signal?.aborted) throw hub.fail("ssh/aborted", "命令已取消", { serverId: serverId2 });
+    const readyTimeout = new AbortController();
+    const readyTimer = setTimeout(() => readyTimeout.abort(), EXEC_TIMEOUT);
+    readyTimer.unref?.();
+    try {
+      await requireReady(serverId2, signal ? AbortSignal.any([signal, readyTimeout.signal]) : readyTimeout.signal);
+    } catch (error) {
+      if (readyTimeout.signal.aborted && !signal?.aborted) throw hub.fail("ssh/timeout", "等待 SSH 连接超时；原命令尚未发送", { serverId: serverId2 });
+      throw error;
+    } finally {
+      clearTimeout(readyTimer);
+    }
+    const session = sessions.get(serverId2);
+    if (!session || !session.client || !session.connected) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
+    const client = session.client;
+    const record = serverRecord(serverId2);
+    if (!record) throw hub.fail("input/invalid", "服务器配置不存在，命令未发送", { serverId: serverId2 });
+    const shellMode = record.aiExecMode === "shell" || record.aiExecMode === "shell-pty";
+    if (signal?.aborted) throw hub.fail("ssh/aborted", "命令已取消；原命令尚未发送", { serverId: serverId2 });
+    const timeout = deadline - Date.now();
+    if (timeout <= 0) throw hub.fail("ssh/timeout", "SSH 执行超时；原命令尚未发送", { serverId: serverId2 });
+    if (!shellMode) return { ...await execRaw(session, command, timeout, signal, true), executionMode: "exec", outputMerged: false };
+    return execInteractiveShell({ client, command, signal, timeoutMs: timeout, maxOutput: MAX_EXEC_OUTPUT, serverId: serverId2, fail: hub.fail, usePty: record.aiExecMode === "shell-pty" });
   }
   function finishTerminal(session, term, code) {
     if (term.closed) return;
@@ -23184,6 +23393,7 @@ function createSshManager(hub, services) {
     withSftp,
     acquireSftp,
     exec,
+    execForAi,
     getHome,
     openShell,
     writeTerminal,
@@ -23199,8 +23409,9 @@ function createSshManager(hub, services) {
 function install5(hub, services) {
   services.ssh = createSshManager(hub, services);
   const aiHub = Object.create(hub);
+  aiHub.isAiConnection = true;
   aiHub.emit = (event) => {
-    if (event.type === "hostkey" || event.type === "auth" || event.type === "auth-done") {
+    if (event.type === "hostkey" || event.type === "auth" || event.type === "auth-done" || event.type === "toast" && event.kind === "hostkey-save-failed") {
       hub.emit({ ...event, scope: "ai" });
     }
   };
@@ -27556,7 +27767,7 @@ function registerAiTools(ctx, hub) {
   const definitions = [
     {
       name: "ssh_list_servers",
-      description: "List saved remote SSH servers and AI connection status, without credentials. AI connections are separate from the SSH workspace.",
+      description: "List saved remote SSH servers, user-selected AI execution mode and AI connection status, without credentials. AI connections are separate from the SSH workspace.",
       parameters: params({}),
       output,
       async execute() {
@@ -27646,14 +27857,14 @@ function registerAiTools(ctx, hub) {
     },
     {
       name: "ssh_exec",
-      description: "Execute a command on an already connected server and return stdout, stderr and exit code. The remote login shell and utilities vary: prefer POSIX sh syntax and do not assume Bash or GNU tools. Commands run outside the local sandbox; each uses a new shell, so shell state does not persist. Maximum 120 seconds and 4 MiB per output stream. Cancellation closes the channel but may not stop the remote process.",
+      description: "Execute a command on an already connected server and return stdout, stderr and exit code. The user selects either SSH exec or an independent shell compatibility mode in server settings; no automatic probing or command retry is performed. Check executionMode, outputMerged and outputIncomplete; PTY merges stderr and stdout, and shell startup can add stderr. Prefer POSIX sh syntax, not Bash or GNU extensions. Commands run outside the local sandbox and use a new shell each time. Maximum 120 seconds and 4 MiB per output stream; cancellation may not stop the remote process.",
       parameters: params({ serverId, command: { type: "string", description: "Remote shell command to execute." } }, ["serverId", "command"]),
       output,
       timeoutMs: 125e3,
       async execute(args, exec) {
         if (typeof args.command !== "string" || !args.command.trim()) throw new Error("command must not be empty");
         if (hub.services.aiSsh.getState(args.serverId).status !== "connected") throw new Error("Server is not connected; check ssh_list_servers and finish any host key or authentication prompt in the SSH workspace.");
-        return hub.services.aiSsh.exec(args.serverId, args.command, exec.signal);
+        return hub.services.aiSsh.execForAi(args.serverId, args.command, exec.signal);
       }
     }
   ];

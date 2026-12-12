@@ -141,6 +141,10 @@ try {
   const saved = await rpc('servers.save', { server: draft, password: MOCK_PASSWORD })
   const serverId = (saved.server && saved.server.id) || saved.id
   check('servers.save 落盘', typeof serverId === 'string' && serverId.length > 0, serverId)
+  await rpc('servers.save', { server: { id: serverId, aiExecMode: 'shell-pty' } })
+  const storedMode = (await rpc('servers.list')).servers.find(server => server.id === serverId)?.aiExecMode
+  check('服务器 AI shell 兼容模式可保存和读取', storedMode === 'shell-pty', String(storedMode))
+  await rpc('servers.save', { server: { id: serverId, aiExecMode: 'exec' } })
 
   await rpc('servers.connect', { id: serverId })
   const connected = await waitConnected(serverId)

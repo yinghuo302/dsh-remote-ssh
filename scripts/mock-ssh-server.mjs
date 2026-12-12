@@ -14,6 +14,7 @@
 //
 // 注意：本文件只依赖 ssh2（插件 devDependency），不 import 任何 lib/ 产品代码。
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 // ssh2 是 CommonJS 包（没有 ESM 具名导出），必须走默认导入再解构。
@@ -428,6 +429,7 @@ export async function startMockServer(options = {}) {
     verifiedSignatures: 0,
     execs: 0,
     shells: 0,
+    shellRequests: 0,
     uploads: 0,
     writes: 0,
     sftpSessions: 0,
@@ -486,11 +488,13 @@ export async function startMockServer(options = {}) {
     client.on('session', (accept) => {
       const session = accept()
       let ptyInfo = { cols: 80, rows: 24 }
+      let requestedPty = false
 
       session.on('env', (acceptEnv) => {
         if (typeof acceptEnv === 'function') acceptEnv()
       })
       session.on('pty', (acceptPty, rejectPty, info) => {
+        requestedPty = true
         if (info) ptyInfo = { cols: info.cols || 80, rows: info.rows || 24 }
         if (typeof acceptPty === 'function') acceptPty()
         else if (typeof rejectPty === 'function') rejectPty()
@@ -499,9 +503,28 @@ export async function startMockServer(options = {}) {
         if (typeof acceptWin === 'function') acceptWin()
       })
 
-      session.on('shell', (acceptShell) => {
+      session.on('shell', (acceptShell, rejectShell) => {
+        stats.shellRequests += 1
+        if (options.requirePtyForShell && !requestedPty) { rejectShell(); return }
         const stream = acceptShell()
         stats.shells += 1
+        if (options.dropShellAfterInput) { stream.once('data', () => stream.close()); stream.on('error', () => {}); return }
+        if (options.realShell) {
+          const shellCommand = requestedPty ? ['/bin/sh', '-c', 'exec "$@" 2>&1', 'dsh-test', ...options.realShell] : options.realShell
+          const child = spawn(shellCommand[0], shellCommand.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] })
+          child.on('error', () => { try { stream.exit(127); stream.end() } catch {} })
+          child.stdin.on('error', () => {})
+          stream.on('error', () => {})
+          stream.on('data', chunk => { if (requestedPty && options.echoPty) stream.write(chunk); child.stdin.write(chunk) })
+          child.stdout.on('data', chunk => {
+            if (options.fragmentShellOutput) for (const byte of chunk) stream.write(Buffer.from([byte]))
+            else stream.write(chunk)
+          })
+          child.stderr.on('data', chunk => requestedPty ? stream.write(chunk) : stream.stderr.write(chunk))
+          child.on('close', code => { try { stream.exit(code ?? 1); stream.end() } catch {} })
+          stream.on('close', () => { if (child.exitCode === null) child.kill() })
+          return
+        }
         let pending = ''
         stream.on('data', (chunk) => {
           const text = chunk.toString('utf8')
@@ -533,10 +556,12 @@ export async function startMockServer(options = {}) {
       })
 
       session.on('exec', (acceptExec, rejectExec, info) => {
-        const stream = acceptExec()
         stats.execs += 1
         const command = String((info && info.command) || '').trim()
         stats.commands.push(command)
+        if (options.rejectExec === true || (options.rejectExecCommand && options.rejectExecCommand === command)) { rejectExec(); return }
+        const stream = acceptExec()
+        if (options.omitExecStatus || options.omitExecStatusFor === command) { stream.end(); return }
         let output = ''
         if (command === 'pwd') output = options.pwdOutput === undefined ? MOCK_HOME + '\n' : String(options.pwdOutput)
         else if (command.startsWith('uname')) output = 'Linux mock 6.0 x86_64\n'
