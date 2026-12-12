@@ -19,6 +19,13 @@ try {
   assert.deepEqual(store.read('servers'), { servers: [] })
   assert.equal(store.write('quick', { commands: ['legacy'] }), false)
   assert.deepEqual(store.read('quick'), { commands: ['legacy'] }, 'other store callers retain their prior behavior')
+  const healthyDir = join(root, 'healthy')
+  const firstStore = createStore({ dataDir: healthyDir, log() {} })
+  writeServers(firstStore, [{ id: 'one', aiExecMode: 'shell-pty', aiPtyWake: true }, { id: 'two', aiExecMode: 'shell-pty' }])
+  const restartedStore = createStore({ dataDir: healthyDir, log() {} })
+  const records = restartedStore.read('servers').servers
+  assert.equal(records.find(record => record.id === 'one').aiPtyWake, true)
+  assert.equal(records.find(record => record.id === 'two').aiPtyWake, undefined)
   console.log('Server settings persistence failure tests passed')
 } finally {
   assert.ok(root.startsWith(join(tmpdir(), 'dsh-persist-test-')))

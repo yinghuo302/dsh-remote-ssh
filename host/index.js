@@ -20929,6 +20929,7 @@ function install2(hub, services) {
 // lib/servers.js
 var servers_exports = {};
 __export(servers_exports, {
+  aiExecutionProfile: () => aiExecutionProfile,
   buildServerView: () => buildServerView,
   createServers: () => createServers,
   findServerRecord: () => findServerRecord,
@@ -21045,6 +21046,10 @@ function touchServerConnected(store, id2, at) {
   writeServers(store, servers);
   return next.lastConnectedAt;
 }
+function aiExecutionProfile(record) {
+  if (!record) return null;
+  return JSON.stringify([record.id, record.host, Number(record.port) || 22, record.username, record.aiExecMode || "exec", record.aiPtyWake === true]);
+}
 function buildServerView(record) {
   const secret = record && record.secret && typeof record.secret === "object" ? record.secret : {};
   const passwordSet = !!secret.password;
@@ -21059,6 +21064,7 @@ function buildServerView(record) {
     keyPath: record.keyPath || null,
     agentSocket: record.agentSocket || null,
     aiExecMode: ["shell", "shell-pty"].includes(record.aiExecMode) ? record.aiExecMode : "exec",
+    aiPtyWake: record.aiPtyWake === true,
     passwordSet,
     passphraseSet,
     hasStoredKey: !!secret.privateKey,
@@ -21264,6 +21270,10 @@ function createServers(hub, services) {
     const agentSocket = normalizeAgentSocket(input.agentSocket !== void 0 ? input.agentSocket : existing?.agentSocket, hub);
     const aiExecMode = input.aiExecMode === void 0 ? existing?.aiExecMode || "exec" : input.aiExecMode;
     if (!["exec", "shell", "shell-pty"].includes(aiExecMode)) throw hub.fail("input/invalid", "AI 命令执行方式必须是 exec、shell 或 shell-pty");
+    let aiPtyWake = input.aiPtyWake === void 0 ? existing?.aiPtyWake === true : input.aiPtyWake;
+    if (typeof aiPtyWake !== "boolean") throw hub.fail("input/invalid", "PTY 回车唤醒必须是布尔值");
+    const identityChanged = !!existing && (existing.host !== host || Number(existing.port) !== port || existing.username !== username);
+    if (identityChanged || aiExecMode !== "shell-pty") aiPtyWake = false;
     let name2 = typeof input.name === "string" ? input.name.trim().slice(0, MAX_NAME) : "";
     if (!name2) name2 = existing && existing.name || host;
     const now = Date.now();
@@ -21276,6 +21286,7 @@ function createServers(hub, services) {
     record.keyPath = keyPath;
     record.agentSocket = agentSocket;
     record.aiExecMode = aiExecMode;
+    record.aiPtyWake = aiPtyWake;
     record.secret = applySecret(payload, existing && existing.secret ? existing.secret : {}, secretsRef, hub);
     record.updatedAt = now;
     if (!record.createdAt) record.createdAt = now;
@@ -21781,11 +21792,11 @@ function buildShellPayload(command, nonce) {
   if (typeof command !== "string" || command.includes("\0")) throw new Error("命令包含无效字符");
   const bytes = Buffer.from(command, "utf8");
   if (bytes.length > 65536) throw new Error("命令超过 shell 兼容模式的 64 KiB 上限");
-  const encoded2 = Array.from(bytes, (byte) => "\\0" + byte.toString(8).padStart(3, "0")).join("");
-  return `printf '\\036DSH_${nonce}_BEGIN\\037'; __dsh_cmd=$(printf '%bX' '${encoded2}'); __dsh_cmd=\${__dsh_cmd%X}; (eval "$__dsh_cmd") </dev/null; __dsh_status=$?; printf '\\036DSH_${nonce}_END:%d\\037' "$__dsh_status"; exit
+  const encoded2 = Array.from(bytes, (byte) => "\\" + byte.toString(8).padStart(3, "0")).join("");
+  return `printf '\\036DSH_${nonce}_BEGIN\\037'; __dsh_cmd=$(printf '${encoded2}X'); __dsh_cmd=\${__dsh_cmd%X}; (eval "$__dsh_cmd") </dev/null; __dsh_status=$?; printf '\\036DSH_${nonce}_END:%d\\037' "$__dsh_status"; exit
 `;
 }
-function execInteractiveShell({ client, command, signal, timeoutMs, maxOutput, serverId: serverId2, fail: fail2, usePty = false }) {
+function execInteractiveShell({ client, command, signal, timeoutMs, maxOutput, serverId: serverId2, fail: fail2, usePty = false, wakePty = false, stillAuthorized = () => true }) {
   return new Promise((resolve3, reject) => {
     const nonce = randomBytes3(16).toString("hex");
     let payload;
@@ -21804,13 +21815,14 @@ function execInteractiveShell({ client, command, signal, timeoutMs, maxOutput, s
     const chunks = [], errors = [];
     let stdoutLength = 0, stderrLength = 0, truncated = false;
     let pending = Buffer.alloc(0), phase = "begin", exitCode = null, trailingOutput = false;
-    let settled = false, stream = null, drainTimer = null;
+    let settled = false, stream = null, drainTimer = null, wakeTimer = null;
     const result = (incomplete) => ({ code: exitCode, stdout: Buffer.concat(chunks).toString("utf8"), stderr: Buffer.concat(errors).toString("utf8"), truncated, executionMode: "shell", outputMerged: usePty, outputIncomplete: incomplete || trailingOutput });
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (drainTimer) clearTimeout(drainTimer);
+      if (wakeTimer) clearTimeout(wakeTimer);
       signal?.removeEventListener("abort", abort);
       if (error) reject(error);
       else resolve3(value);
@@ -21927,12 +21939,42 @@ function execInteractiveShell({ client, command, signal, timeoutMs, maxOutput, s
         }
         finish(null, result(false));
       });
-      try {
-        channel.write(payload);
-      } catch (error2) {
-        finish(fail2("ssh/shell-failed", "shell 写入失败，命令可能已执行：" + String(error2.message || error2), { serverId: serverId2 }));
-        close();
-      }
+      let wakeSent = false;
+      const authorized = () => {
+        let valid = false;
+        try {
+          valid = stillAuthorized() === true;
+        } catch {
+        }
+        if (!valid) {
+          finish(fail2("ssh/config-changed", wakeSent ? "服务器设置或连接已变化；激活回车可能已发送，但命令未发送" : "服务器设置或连接已变化；命令未发送", { serverId: serverId2 }));
+          close();
+        }
+        return valid;
+      };
+      const sendCommand = () => {
+        if (settled || !authorized()) return;
+        try {
+          channel.write(payload);
+        } catch (error2) {
+          finish(fail2("ssh/shell-failed", "shell 写入失败，命令可能已执行：" + String(error2.message || error2), { serverId: serverId2 }));
+          close();
+        }
+      };
+      if (usePty && wakePty) {
+        if (!authorized()) return;
+        try {
+          channel.write("\r");
+          wakeSent = true;
+          if (!settled) {
+            wakeTimer = setTimeout(sendCommand, 1e3);
+            wakeTimer.unref?.();
+          }
+        } catch (error2) {
+          finish(fail2("ssh/shell-failed", "激活回车发送失败或状态未知，可能已触发交互提示；命令尚未发送：" + String(error2.message || error2), { serverId: serverId2 }));
+          close();
+        }
+      } else sendCommand();
     };
     try {
       client.shell(usePty ? { term: "vt100", cols: 80, rows: 24 } : false, onOpen);
@@ -22030,6 +22072,7 @@ function createSshManager(hub, services) {
       fingerprint: null,
       trustedFingerprint: null,
       client: null,
+      connectedTarget: null,
       connected: false,
       everConnected: false,
       connecting: false,
@@ -22625,6 +22668,7 @@ function createSshManager(hub, services) {
           hub.log("warn", "setNoDelay 失败：" + messageOf(error));
         }
         session.connected = true;
+        session.connectedTarget = { host: record.host, port: Number(record.port) || 22, username: record.username };
         session.everConnected = true;
         session.retryCount = 0;
         session.attempt = 0;
@@ -23101,7 +23145,7 @@ function createSshManager(hub, services) {
     if (!session) throw hub.fail("ssh/not-connected", "服务器未连接，请先连接", { serverId: serverId2 });
     return execRaw(session, command, EXEC_TIMEOUT, signal);
   }
-  async function execForAi(serverId2, command, signal) {
+  async function execForAi(serverId2, command, signal, approvedProfile) {
     const deadline = Date.now() + EXEC_TIMEOUT;
     if (signal?.aborted) throw hub.fail("ssh/aborted", "命令已取消", { serverId: serverId2 });
     const readyTimeout = new AbortController();
@@ -23120,12 +23164,16 @@ function createSshManager(hub, services) {
     const client = session.client;
     const record = serverRecord(serverId2);
     if (!record) throw hub.fail("input/invalid", "服务器配置不存在，命令未发送", { serverId: serverId2 });
+    const target = session.connectedTarget;
+    if (!target || target.host !== record.host || target.port !== (Number(record.port) || 22) || target.username !== record.username) throw hub.fail("ssh/target-changed", "服务器地址、端口或用户名已更改，请断开 AI 连接并重新连接；命令未发送", { serverId: serverId2 });
+    if (!approvedProfile || aiExecutionProfile(record) !== approvedProfile) throw hub.fail("ssh/config-changed", "审批后服务器执行设置已变化，请重新发起并批准；命令未发送", { serverId: serverId2 });
+    const stillAuthorized = () => sessions.get(serverId2) === session && session.client === client && session.connected && aiExecutionProfile(serverRecord(serverId2)) === approvedProfile;
     const shellMode = record.aiExecMode === "shell" || record.aiExecMode === "shell-pty";
     if (signal?.aborted) throw hub.fail("ssh/aborted", "命令已取消；原命令尚未发送", { serverId: serverId2 });
     const timeout = deadline - Date.now();
     if (timeout <= 0) throw hub.fail("ssh/timeout", "SSH 执行超时；原命令尚未发送", { serverId: serverId2 });
     if (!shellMode) return { ...await execRaw(session, command, timeout, signal, true), executionMode: "exec", outputMerged: false };
-    return execInteractiveShell({ client, command, signal, timeoutMs: timeout, maxOutput: MAX_EXEC_OUTPUT, serverId: serverId2, fail: hub.fail, usePty: record.aiExecMode === "shell-pty" });
+    return execInteractiveShell({ client, command, signal, timeoutMs: timeout, maxOutput: MAX_EXEC_OUTPUT, serverId: serverId2, fail: hub.fail, usePty: record.aiExecMode === "shell-pty", wakePty: record.aiPtyWake === true, stillAuthorized });
   }
   function finishTerminal(session, term, code) {
     if (term.closed) return;
@@ -27764,6 +27812,7 @@ var output = {
 var serverId = { type: "string", description: "ID from ssh_list_servers." };
 var params = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 function registerAiTools(ctx, hub) {
+  const approvedProfiles = /* @__PURE__ */ new Map();
   const definitions = [
     {
       name: "ssh_list_servers",
@@ -27864,7 +27913,10 @@ function registerAiTools(ctx, hub) {
       async execute(args, exec) {
         if (typeof args.command !== "string" || !args.command.trim()) throw new Error("command must not be empty");
         if (hub.services.aiSsh.getState(args.serverId).status !== "connected") throw new Error("Server is not connected; check ssh_list_servers and finish any host key or authentication prompt in the SSH workspace.");
-        return hub.services.aiSsh.execForAi(args.serverId, args.command, exec.signal);
+        const profile = approvedProfiles.get(exec.token);
+        approvedProfiles.delete(exec.token);
+        if (!profile) throw new Error("SSH execution settings were not bound to approval; request approval again");
+        return hub.services.aiSsh.execForAi(args.serverId, args.command, exec.signal, profile);
       }
     }
   ];
@@ -27873,15 +27925,28 @@ function registerAiTools(ctx, hub) {
     for (const definition of definitions) disposers.push(ctx.tools.register(definition));
     disposers.push(ctx.on("tools/pre-execute", async (exec, next) => {
       const decision = await next();
-      if (decision.kind !== "allow" || !names.has(exec.name)) return decision;
-      const reason = exec.name.startsWith("serial_") ? "Access host serial hardware and its potentially sensitive output; opening or writing can reset or control the device." : exec.name === "ssh_exec" ? "Remote SSH command execution is not confined by the local sandbox." : exec.name === "ssh_disconnect" ? "Disconnect the AI SSH connection." : "Connect to a remote SSH server.";
+      if (!names.has(exec.name) || decision.kind === "deny" || decision.kind === "cancel") return decision;
+      const server = exec.name === "ssh_exec" && exec.arguments && typeof exec.arguments === "object" ? loadServers(hub.services.store).find((item) => item.id === exec.arguments.serverId) : null;
+      const reason = exec.name.startsWith("serial_") ? "Access host serial hardware and its potentially sensitive output; opening or writing can reset or control the device." : exec.name === "ssh_exec" ? server?.aiExecMode === "shell-pty" && server?.aiPtyWake === true ? "Remote execution is outside the local sandbox. The selected PTY mode first sends Enter, then sends the command without confirming shell readiness; either may affect an interactive prompt." : "Remote SSH command execution is not confined by the local sandbox." : exec.name === "ssh_disconnect" ? "Disconnect the AI SSH connection." : "Connect to a remote SSH server.";
+      if (exec.name === "ssh_exec") {
+        if (typeof exec.token !== "symbol" || !server) return { kind: "deny", reason: "SSH server configuration is unavailable; reconnect and try again." };
+        approvedProfiles.set(exec.token, aiExecutionProfile(server));
+      }
+      if (decision.kind === "ask") {
+        const displayReason = decision.displayReason && Object.fromEntries(Object.entries(decision.displayReason).map(([locale, text]) => [locale, text + " " + reason]));
+        return { ...decision, reason: [decision.reason, reason].filter(Boolean).join(" "), ...displayReason ? { displayReason } : {} };
+      }
       return { kind: "ask", reason };
+    }));
+    disposers.push(ctx.on("tools/result", (exec) => {
+      approvedProfiles.delete(exec.token);
     }));
   } catch (error) {
     for (const dispose of disposers.reverse()) dispose();
     throw error;
   }
   return () => {
+    approvedProfiles.clear();
     for (const dispose of disposers.reverse()) dispose();
   };
 }

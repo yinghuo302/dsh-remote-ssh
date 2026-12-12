@@ -18,16 +18,17 @@ const mockServers = []
 const hub = createHub({ ctx: { webServer: { register() { return () => {} } } }, dataDir: join(dir, 'data') })
 const events = []
 hub.emit = event => events.push(event)
-let disposeTools
+let disposeTools, gate
 try {
   for (const mod of [store, secrets, servers, ssh]) await mod.install(hub, hub.services)
   const tools = new Map()
-  disposeTools = registerAiTools({ tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } }, on() { return () => {} } }, hub)
+  disposeTools = registerAiTools({ tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } }, on(name, handler) { if (name === 'tools/pre-execute') gate = handler; return () => {} } }, hub)
   async function connect(options) {
     const mock = await startMockServer(options)
     mockServers.push(mock)
-    const saved = hub.services.servers.save({ server: { name: 'compat', host: '127.0.0.1', port: mock.port, username: 'tester', auth: 'password', aiExecMode: options.aiExecMode || 'exec' }, password: MOCK_PASSWORD }).server
+    const saved = hub.services.servers.save({ server: { name: 'compat', host: '127.0.0.1', port: mock.port, username: 'tester', auth: 'password', aiExecMode: options.aiExecMode || 'exec', aiPtyWake: options.aiPtyWake === true }, password: MOCK_PASSWORD }).server
     assert.equal(saved.aiExecMode, options.aiExecMode || 'exec')
+    assert.equal(saved.aiPtyWake, options.aiPtyWake === true)
     hub.services.aiSsh.connect(saved.id)
     let challenge
     for (let i = 0; i < 200 && !challenge; i++) {
@@ -40,7 +41,13 @@ try {
     return { mock, id: saved.id }
   }
   const signal = new AbortController().signal
-  const run = (id, command) => tools.get('ssh_exec').execute({ serverId: id, command }, { signal })
+  const run = async (id, command) => {
+    const token = Symbol('ssh-test')
+    const args = { serverId: id, command }
+    const decision = await gate({ name: 'ssh_exec', token, arguments: args }, async () => ({ kind: 'allow' }))
+    assert.equal(decision.kind, 'ask')
+    return tools.get('ssh_exec').execute(args, { signal, token })
+  }
   const normal = await connect({})
   const normalBase = normal.mock.stats.commands.length
   assert.equal(normalBase, 0, 'AI connections must not automatically execute pwd')
@@ -56,6 +63,7 @@ try {
   assert.equal(rejectedBase, 0, 'AI shell mode must not execute a background pwd or a probe')
   assert.equal(hub.services.servers.list().servers.find(item => item.id === rejected.id).aiExecMode, 'shell')
   assert.throws(() => hub.services.servers.save({ server: { id: rejected.id, aiExecMode: 'invalid' } }), error => error.code === 'input/invalid')
+  assert.throws(() => hub.services.servers.save({ server: { id: rejected.id, aiPtyWake: 'true' } }), error => error.code === 'input/invalid')
   assert.equal(hub.services.servers.save({ server: { id: rejected.id, name: 'updated' } }).server.aiExecMode, 'shell')
   const command = "printf 'one %s\\n' \"a'b\"; printf 'problem\\n' >&2; exit 7"
   const result = await run(rejected.id, command)
@@ -80,9 +88,37 @@ try {
   assert.ok(merged.stdout.includes('out') && merged.stdout.includes('err'))
   assert.equal(merged.stderr, '')
   assert.deepEqual(pty.mock.stats.commands.slice(ptyBase), [])
-  await assert.rejects(run(pty.id, 'x'.repeat(800)), error => error.code === 'ssh/shell-command-too-long')
+  await assert.rejects(run(pty.id, 'x'.repeat(1000)), error => error.code === 'ssh/shell-command-too-long')
   assert.equal(pty.mock.stats.shells, 1, 'oversized command must not start a PTY shell')
+  assert.equal(pty.mock.stats.shellWakes, 0, 'wake is off by default')
   hub.services.aiSsh.disconnect(pty.id)
+
+  const wake = await connect({ rejectExec: true, aiExecMode: 'shell-pty', aiPtyWake: true, requirePtyForShell: true, requireWake: true, realShell: shell })
+  assert.equal(hub.services.servers.list().servers.find(item => item.id === wake.id).aiPtyWake, true)
+  assert.equal(hub.services.servers.save({ server: { id: wake.id, name: 'wake-up' } }).server.aiPtyWake, true)
+  hub.services.servers.save({ server: { id: wake.id, aiPtyWake: false } })
+  const staleArgs = { serverId: wake.id, command: 'echo NOT_SENT' }
+  const staleToken = Symbol('stale-approval')
+  await gate({ name: 'ssh_exec', token: staleToken, arguments: staleArgs }, async () => ({ kind: 'allow' }))
+  hub.services.servers.save({ server: { id: wake.id, aiPtyWake: true } })
+  await assert.rejects(tools.get('ssh_exec').execute(staleArgs, { signal, token: staleToken }), error => error.code === 'ssh/config-changed')
+  assert.equal(wake.mock.stats.shells, 0, 'configuration change after approval must prevent opening the shell')
+  const wakeResult = await run(wake.id, 'echo READY')
+  assert.equal(wakeResult.code, 0)
+  assert.equal(wakeResult.stdout, 'READY\n')
+  const utf8 = await run(wake.id, "printf 'ABC123\\n'; printf '\\344\\270\\255\\346\\226\\207\\n'")
+  assert.equal(utf8.code, 0)
+  assert.equal(utf8.stdout, 'ABC123\n中文\n')
+  assert.equal(wake.mock.stats.shellWakes, 2)
+  assert.deepEqual(wake.mock.stats.commands, [])
+  assert.equal(hub.services.servers.save({ server: { id: wake.id, aiExecMode: 'exec' } }).server.aiPtyWake, false)
+  assert.equal(hub.services.servers.save({ server: { id: wake.id, aiExecMode: 'shell-pty' } }).server.aiPtyWake, false)
+  assert.equal(hub.services.servers.save({ server: { id: wake.id, aiPtyWake: true } }).server.aiPtyWake, true)
+  const changed = hub.services.servers.save({ server: { id: wake.id, host: '127.0.0.2', aiPtyWake: true } }).server
+  assert.equal(changed.aiPtyWake, false, 'changing target revokes wake permission')
+  await assert.rejects(run(wake.id, 'echo SHOULD_NOT_EXECUTE'), error => error.code === 'ssh/target-changed')
+  assert.equal(wake.mock.stats.shells, 2, 'changing target must not send to the old connection')
+  hub.services.aiSsh.disconnect(wake.id)
 
   const wrongMode = await connect({ aiExecMode: 'shell', requirePtyForShell: true, realShell: shell })
   await assert.rejects(run(wrongMode.id, 'dangerous-operation'), error => error.code === 'ssh/shell-open-failed')

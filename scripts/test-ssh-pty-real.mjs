@@ -43,11 +43,13 @@ const client = { shell(options, callback) {
 } }
 const fail = (code, message) => Object.assign(new Error(message), { code })
 try {
-  const result = await execInteractiveShell({ client, command: "printf 'hello\\n'; printf 'error\\n' >&2; exit 7", timeoutMs: 10000, maxOutput: 1024, serverId: 'test', fail, usePty: true })
-  assert.equal(result.code, 7)
-  assert.equal(result.outputMerged, true)
-  assert.match(result.stdout, /hello\r?\nerror\r?\n/)
-  assert.equal(result.stderr, '')
-  assert.ok(!result.stdout.includes('DSH_'), 'echoed command and markers must not be returned')
+  for (const wakePty of [false, true]) {
+    const result = await execInteractiveShell({ client, command: "printf 'hello\\n'; printf 'error\\n' >&2; exit 7", timeoutMs: 10000, maxOutput: 1024, serverId: 'test', fail, usePty: true, wakePty })
+    assert.equal(result.code, 7)
+    assert.equal(result.outputMerged, true)
+    assert.match(result.stdout, /hello\r?\nerror\r?\n/)
+    assert.equal(result.stderr, '')
+    assert.ok(!result.stdout.includes('DSH_'), 'echoed command and markers must not be returned')
+  }
   console.log('Real PTY shell compatibility passed (' + shell.join(' ') + ')')
 } finally { if (child && child.exitCode === null && child.signalCode === null) child.kill() }

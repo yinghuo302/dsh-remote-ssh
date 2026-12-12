@@ -36,7 +36,11 @@ const check = (label, ok, detail) => {
 // ── 假 ctx：cordis 的最小可满足面 ───────────────────────────────
 const routes = []
 const cleanups = []
+const aiTools = new Map()
+const toolEvents = new Map()
 const fakeCtx = {
+  tools: { register(tool) { aiTools.set(tool.name, tool); return () => aiTools.delete(tool.name) } },
+  on(name, handler) { toolEvents.set(name, handler); return () => toolEvents.delete(name) },
   webServer: {
     register(route) {
       routes.push(route)
@@ -141,15 +145,37 @@ try {
   const saved = await rpc('servers.save', { server: draft, password: MOCK_PASSWORD })
   const serverId = (saved.server && saved.server.id) || saved.id
   check('servers.save 落盘', typeof serverId === 'string' && serverId.length > 0, serverId)
-  await rpc('servers.save', { server: { id: serverId, aiExecMode: 'shell-pty' } })
-  const storedMode = (await rpc('servers.list')).servers.find(server => server.id === serverId)?.aiExecMode
-  check('服务器 AI shell 兼容模式可保存和读取', storedMode === 'shell-pty', String(storedMode))
+  await rpc('servers.save', { server: { id: serverId, aiExecMode: 'shell-pty', aiPtyWake: true } })
+  const stored = (await rpc('servers.list')).servers.find(server => server.id === serverId)
+  check('服务器 AI shell 兼容模式及唤醒开关可保存和读取', stored?.aiExecMode === 'shell-pty' && stored?.aiPtyWake === true, String(stored?.aiExecMode))
   await rpc('servers.save', { server: { id: serverId, aiExecMode: 'exec' } })
 
   await rpc('servers.connect', { id: serverId })
   const connected = await waitConnected(serverId)
   check('首次连接要求确认主机指纹（TOFU）', tofu)
   check('servers.connect 建立会话', connected.status === 'connected', 'attempt=' + (connected.attempt || 0))
+
+  await aiTools.get('ssh_connect').execute({ serverId })
+  let aiConnected = false
+  for (let i = 0; i < 200 && !aiConnected; i++) {
+    const listed = await aiTools.get('ssh_list_servers').execute()
+    aiConnected = listed.servers.find(item => item.id === serverId)?.state?.status === 'connected'
+    if (!aiConnected) await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  check('bundle AI SSH 独立连接就绪', aiConnected)
+  const args = { serverId, command: 'uname -a' }
+  const staleToken = Symbol('bundle-stale-approval')
+  await toolEvents.get('tools/pre-execute')({ name: 'ssh_exec', token: staleToken, arguments: args }, async () => ({ kind: 'allow' }))
+  await rpc('servers.save', { server: { id: serverId, aiExecMode: 'shell-pty', aiPtyWake: true } })
+  let refused = false
+  try { await aiTools.get('ssh_exec').execute(args, { signal: new AbortController().signal, token: staleToken }) } catch (error) { refused = error.code === 'ssh/config-changed' }
+  check('bundle 拒绝审批后发生变更的 AI 命令', refused)
+  await rpc('servers.save', { server: { id: serverId, aiExecMode: 'exec' } })
+  const liveToken = Symbol('bundle-approved')
+  await toolEvents.get('tools/pre-execute')({ name: 'ssh_exec', token: liveToken, arguments: args }, async () => ({ kind: 'allow' }))
+  const aiResult = await aiTools.get('ssh_exec').execute(args, { signal: new AbortController().signal, token: liveToken })
+  check('bundle 审批绑定的 AI exec 正常执行', aiResult.code === 0 && aiResult.stdout.includes('Linux'))
+  await aiTools.get('ssh_disconnect').execute({ serverId })
 
   // 3) SFTP 能力（走内联 ssh2 的 SFTP 客户端）
   const home = await rpc('ssh.home', { serverId })

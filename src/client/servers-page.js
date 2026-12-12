@@ -381,6 +381,7 @@ export function ServerDialog(props) {
       keyPath: (server && server.keyPath) || '',
       agentSocket: (server && server.agentSocket) || '',
       aiExecMode: ['shell', 'shell-pty'].includes(server?.aiExecMode) ? server.aiExecMode : 'exec',
+      aiPtyWake: server?.aiPtyWake === true,
       password: '',
       passphrase: '',
       privateKeyText: '',
@@ -396,10 +397,15 @@ export function ServerDialog(props) {
   const [testResult, setTestResult] = useState(null)
 
   const patch = useCallback((changes) => {
-    setForm((current) => ({ ...current, ...changes }))
+    setForm(current => {
+      const next = { ...current, ...changes }
+      if (['host', 'port', 'username'].some(key => changes[key] !== undefined && changes[key] !== current[key]) || (changes.aiExecMode !== undefined && changes.aiExecMode !== 'shell-pty')) next.aiPtyWake = false
+      return next
+    })
   }, [])
 
   const hasStoredSecrets = !!(isEdit && server && (server.passwordSet || server.passphraseSet || server.hasStoredKey))
+  const targetChanged = !!(isEdit && (String(form.host).trim() !== server.host || Number(form.port) !== Number(server.port || 22) || String(form.username).trim() !== server.username))
 
   const pickKeyFile = useCallback(async () => {
     setPicking(true)
@@ -727,6 +733,9 @@ export function ServerDialog(props) {
           : null,
         e(Field, { label: 'AI 命令执行方式', className: 'is-full', hint: form.aiExecMode !== 'exec' ? '按所选方式直接执行，不自动探测或重试；PTY 会合并输出。' : '设备拒绝 exec 时，可手动选择独立 shell 模式。' },
           e(Select, { value: form.aiExecMode, onChange: value => patch({ aiExecMode: value }), options: [{ value: 'exec', label: 'SSH exec（默认）' }, { value: 'shell-pty', label: '独立 shell + PTY（交互设备）' }, { value: 'shell', label: '独立 shell（无 PTY）' }] })),
+        form.aiExecMode === 'shell-pty'
+          ? e('div', { className: 'is-full' }, e(Checkbox, { checked: form.aiPtyWake, disabled: targetChanged, onChange: value => patch({ aiPtyWake: value }), label: targetChanged ? '连接目标已更改；请先保存并重新编辑，再启用回车唤醒' : '打开 PTY 后先发送一次回车（等待 1 秒后发送命令，并不确认 shell 已就绪；交互提示可能被误触发）' }))
+          : null,
         hasStoredSecrets
           ? e(
               'div',

@@ -5,7 +5,11 @@ const tools = new Map()
 let gate
 const ctx = {
   tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
-  on(name, listener) { assert.equal(name, 'tools/pre-execute'); gate = listener; return () => { gate = null } }
+  on(name, listener) {
+    if (name === 'tools/pre-execute') { gate = listener; return () => { gate = null } }
+    assert.equal(name, 'tools/result')
+    return () => {}
+  }
 }
 let state = 'disconnected'
 let seenSignal
@@ -35,10 +39,20 @@ assert.equal((await tools.get('ssh_connect').execute({ serverId: 'one' })).state
 const signal = new AbortController().signal
 await assert.rejects(tools.get('ssh_exec').execute({ serverId: 'one', command: 'pwd' }, { signal }), /not connected/)
 state = 'connected'
-assert.equal((await tools.get('ssh_exec').execute({ serverId: 'one', command: 'pwd' }, { signal })).stdout, 'pwd')
+const token = Symbol('test')
+await gate({ name: 'ssh_exec', token, arguments: { serverId: 'one', command: 'pwd' } }, async () => ({ kind: 'allow' }))
+assert.equal((await tools.get('ssh_exec').execute({ serverId: 'one', command: 'pwd' }, { signal, token })).stdout, 'pwd')
 assert.equal(seenSignal, signal)
 assert.equal((await tools.get('ssh_disconnect').execute({ serverId: 'one' })).state.status, 'disconnected')
-assert.equal((await gate({ name: 'ssh_exec' }, async () => ({ kind: 'allow' }))).kind, 'ask')
+assert.equal((await gate({ name: 'ssh_exec', token: Symbol(), arguments: { serverId: 'one' } }, async () => ({ kind: 'allow' }))).kind, 'ask')
+hub.services.store.read = () => ({ servers: [{ id: 'one', aiExecMode: 'shell-pty', aiPtyWake: true }] })
+const wakeApproval = await gate({ name: 'ssh_exec', token: Symbol(), arguments: { serverId: 'one', command: 'pwd' } }, async () => ({ kind: 'allow' }))
+assert.equal(wakeApproval.kind, 'ask')
+assert.match(wakeApproval.reason, /first sends Enter/)
+const existingAsk = await gate({ name: 'ssh_exec', token: Symbol(), arguments: { serverId: 'one' } }, async () => ({ kind: 'ask', reason: 'original', displayReason: { en: 'original' } }))
+assert.match(existingAsk.reason, /original.*first sends Enter/)
+assert.match(existingAsk.displayReason.en, /original.*first sends Enter/)
+assert.equal((await gate({ name: 'ssh_exec', arguments: { serverId: 'one' } }, async () => ({ kind: 'deny', reason: 'policy' }))).kind, 'deny')
 assert.equal((await gate({ name: 'ssh_connect' }, async () => ({ kind: 'deny', reason: 'policy' }))).kind, 'deny')
 for (const name of ['serial_list_ports', 'serial_list_sessions', 'serial_open', 'serial_read', 'serial_write', 'serial_close']) assert.equal((await gate({ name }, async () => ({ kind: 'allow' }))).kind, 'ask')
 assert.equal((await tools.get('serial_read').execute({ id: 'serial_1' })).text, 'ok')

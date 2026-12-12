@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复部分 BusyBox `printf` 八进制解析导致的 AI shell 命令乱码，增加可按服务器启用的 PTY 回车唤醒。
 - 服务器设置新增 AI 独立 shell 兼容模式，用于 BusyBox 等不接受 SSH exec 的设备；不自动探测或重放命令。
 - 新增 Linux/Windows 宿主串口文本终端，工作台与经审批的 AI 可共享连接；输出有界缓存并提示丢失。
 - AI SSH 命令提示优先使用可移植的 POSIX sh 语法，不假定远端存在 Bash 或 GNU 工具。

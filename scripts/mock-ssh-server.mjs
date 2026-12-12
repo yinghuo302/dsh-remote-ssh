@@ -430,6 +430,7 @@ export async function startMockServer(options = {}) {
     execs: 0,
     shells: 0,
     shellRequests: 0,
+    shellWakes: 0,
     uploads: 0,
     writes: 0,
     sftpSessions: 0,
@@ -515,7 +516,17 @@ export async function startMockServer(options = {}) {
           child.on('error', () => { try { stream.exit(127); stream.end() } catch {} })
           child.stdin.on('error', () => {})
           stream.on('error', () => {})
-          stream.on('data', chunk => { if (requestedPty && options.echoPty) stream.write(chunk); child.stdin.write(chunk) })
+          let awakened = !options.requireWake
+          stream.on('data', chunk => {
+            const isWake = chunk.length === 1 && chunk[0] === 13
+            if (isWake) stats.shellWakes += 1
+            if (!awakened) {
+              if (isWake) { awakened = true; stream.write('console ready\r\n') }
+              return
+            }
+            if (requestedPty && options.echoPty) stream.write(chunk)
+            child.stdin.write(chunk)
+          })
           child.stdout.on('data', chunk => {
             if (options.fragmentShellOutput) for (const byte of chunk) stream.write(Buffer.from([byte]))
             else stream.write(chunk)
