@@ -20459,6 +20459,11 @@ function createHub({ ctx, config, dataDir, log }) {
       sendJson(res, 405, { ok: false, error: { code: "input/invalid", message: "只支持 GET" } });
       return;
     }
+    const fetchSite = req.headers["sec-fetch-site"];
+    if (!isSameOrigin(req) || fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+      sendJson(res, 403, { ok: false, error: { code: "fs/forbidden", message: "跨站请求被拒绝" } });
+      return;
+    }
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-store, no-transform",
@@ -27609,6 +27614,10 @@ function createSerialManager(hub, overrides = {}) {
   };
   const drop = (entry, error = null) => {
     if (sessions.get(entry.id) !== entry) return;
+    if (entry.notifyTimer) {
+      clearTimeout(entry.notifyTimer);
+      entry.notifyTimer = null;
+    }
     sessions.delete(entry.id);
     if (devices.get(entry.key) === entry) devices.delete(entry.key);
     entry.status = error ? "error" : "closed";
@@ -27618,6 +27627,7 @@ function createSerialManager(hub, overrides = {}) {
   const append = (entry, value) => {
     if (sessions.get(entry.id) !== entry || !Buffer.isBuffer(value) || !value.length) return;
     entry.chunks.push(value);
+    entry.dataVersion += 1;
     entry.end += value.length;
     entry.size += value.length;
     while (entry.size > HISTORY_LIMIT2) {
@@ -27628,6 +27638,13 @@ function createSerialManager(hub, overrides = {}) {
       entry.size -= take;
       if (take === first.length) entry.chunks.shift();
       else entry.chunks[0] = first.subarray(take);
+    }
+    if (!entry.notifyTimer) {
+      entry.notifyTimer = setTimeout(() => {
+        entry.notifyTimer = null;
+        if (sessions.get(entry.id) === entry) hub.emit({ type: "serial-output", id: entry.id, version: entry.dataVersion });
+      }, 50);
+      entry.notifyTimer.unref?.();
     }
   };
   async function listPorts() {
@@ -27650,7 +27667,7 @@ function createSerialManager(hub, overrides = {}) {
     if (devices.has(key)) throw fail2("serial/busy", "该串口已由本插件打开");
     if (sessions.size >= MAX_SESSIONS) throw fail2("serial/limit", "已达到串口会话数量上限");
     let finishOpen;
-    const entry = { id: hub.newId("serial"), key, options, status: "opening", error: null, chunks: [], start: 0, end: 0, size: 0, transport: null, queued: 0, writeChain: Promise.resolve(), openDone: new Promise((resolve3) => {
+    const entry = { id: hub.newId("serial"), key, options, status: "opening", error: null, chunks: [], start: 0, end: 0, size: 0, dataVersion: 0, transport: null, queued: 0, writeChain: Promise.resolve(), openDone: new Promise((resolve3) => {
       finishOpen = resolve3;
     }) };
     sessions.set(entry.id, entry);
@@ -27700,7 +27717,7 @@ function createSerialManager(hub, overrides = {}) {
     }
   }
   function list() {
-    return { sessions: Array.from(sessions.values(), snapshot), epoch: stateClock.epoch, revision: stateClock.revision };
+    return { sessions: Array.from(sessions.values(), snapshot), epoch: stateClock.epoch, revision: stateClock.revision, outputNotifications: 1 };
   }
   function read(payload) {
     const entry = get(payload?.id);
@@ -27710,7 +27727,7 @@ function createSerialManager(hub, overrides = {}) {
     const start = Math.max(cursor, entry.start);
     const length = Math.min(maxBytes, entry.end - start);
     const bytes = Buffer.concat(entry.chunks, entry.size).subarray(start - entry.start, start - entry.start + length);
-    return { id: entry.id, data: bytes.toString("base64"), cursor: start + bytes.length, endCursor: entry.end, dropped: cursor < entry.start, more: start + bytes.length < entry.end };
+    return { id: entry.id, data: bytes.toString("base64"), cursor: start + bytes.length, endCursor: entry.end, dropped: cursor < entry.start, more: start + bytes.length < entry.end, dataVersion: entry.dataVersion };
   }
   async function write(payload) {
     const entry = get(payload?.id);

@@ -19,7 +19,7 @@ export async function readStableSerialSnapshot(read, revision, attempts = 3) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     const before = revision()
     const value = await read()
-    if (before === revision()) return { sessions: Object.fromEntries((value.sessions || []).map(session => [session.id, session])), epoch: value.epoch, revision: value.revision }
+    if (before === revision()) return { sessions: Object.fromEntries((value.sessions || []).map(session => [session.id, session])), epoch: value.epoch, revision: value.revision, outputNotifications: value.outputNotifications === 1 }
   }
   return null
 }

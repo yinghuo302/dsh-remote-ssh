@@ -96,7 +96,7 @@ try {
   hub.services.serial = manager
   const tools = new Map()
   let gate
-  const disposeTools = registerAiTools({ tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } }, on(_name, listener) { gate = listener; return () => {} } }, hub)
+  const disposeTools = registerAiTools({ tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } }, on(name, listener) { if (name === 'tools/pre-execute') gate = listener; return () => {} } }, hub)
   try {
     const session = await tools.get('serial_open').execute(options)
     assert.equal((await gate({ name: 'serial_write' }, async () => ({ kind: 'allow' }))).kind, 'ask')

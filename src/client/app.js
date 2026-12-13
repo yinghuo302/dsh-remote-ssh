@@ -232,6 +232,7 @@ export function App(props) {
   const [states, setStates] = useState({})
   const [uiSessions, setUiSessions] = useState({})
   const [serialSessions, setSerialSessions] = useState({})
+  const [serialNotifications, setSerialNotifications] = useState(false)
   const [activeSerialId, setActiveSerialId] = useState(null)
   const [serialDialogOpen, setSerialDialogOpen] = useState(false)
   const serialRevision = useRef(0)
@@ -351,6 +352,7 @@ export function App(props) {
       if (canApplySerialSnapshot(snapshot, serialServerEpoch.current, serialServerRevision.current)) {
         serialServerEpoch.current = snapshot.epoch
         serialServerRevision.current = snapshot.revision
+        setSerialNotifications(snapshot.outputNotifications === true)
         setSerialSessions(snapshot.sessions)
         return snapshot.sessions
       }
@@ -405,6 +407,10 @@ export function App(props) {
       switch (event.type) {
         case 'hello': {
           report('app', '事件流已建立', { at: event.at })
+          return
+        }
+        case 'serial-output': {
+          if (typeof event.id === 'string' && Number.isSafeInteger(event.version)) window.dispatchEvent(new CustomEvent('dsh-serial-output', { detail: { id: event.id, version: event.version } }))
           return
         }
         case 'serial-state': {
@@ -1002,7 +1008,7 @@ export function App(props) {
       }))
   })
 
-  const serialViews = !standalone ? Object.values(serialSessions).map(session => e(SerialWorkspace, { key: session.id, session, visible: session.id === activeSerialId, onMissing: syncSerial })) : null
+  const serialViews = !standalone ? Object.values(serialSessions).map(session => e(SerialWorkspace, { key: session.id, session, visible: session.id === activeSerialId, notificationsAvailable: serialNotifications && sseStatus === 'open', onMissing: syncSerial })) : null
 
   // 远程文件栏只在对当前服务器有可用会话时出现（浏览远端文件本身就需要 SSH 连接）
   const canBrowseFiles = !!(selected && selectedState && (selectedState.status === 'connected' || selectedState.status === 'retrying'))

@@ -32,8 +32,9 @@ export async function rpc(endpoint, payload, options) {
   const controller = new AbortController()
   const timeoutMs = opts.timeoutMs === undefined ? 120000 : opts.timeoutMs
   let timer = null
+  let timedOut = false
   if (timeoutMs > 0) {
-    timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
+    timer = setTimeout(() => { if (!controller.signal.aborted) { timedOut = true; controller.abort(new Error('timeout')) } }, timeoutMs)
   }
   const onAbort = () => controller.abort(opts.signal ? opts.signal.reason : new Error('aborted'))
   if (opts.signal) {
@@ -60,6 +61,7 @@ export async function rpc(endpoint, payload, options) {
     try {
       body = await response.json()
     } catch (error) {
+      if (controller.signal.aborted) throw error
       throw new ApiError('宿主返回了无法解析的响应（HTTP ' + response.status + '）', 'BAD_RESPONSE')
     }
     if (!body || body.ok !== true) {
@@ -69,10 +71,10 @@ export async function rpc(endpoint, payload, options) {
     return body.value
   } catch (error) {
     if (error instanceof ApiError) throw error
-    if (error && (error.name === 'AbortError' || (controller.signal.aborted && timer === null))) {
+    if (timedOut) throw new ApiError('请求超时（' + Math.round(timeoutMs / 1000) + 's）', 'TIMEOUT')
+    if (error && (error.name === 'AbortError' || controller.signal.aborted)) {
       throw new ApiError('请求已取消', 'ABORTED')
     }
-    if (timer && controller.signal.aborted) throw new ApiError('请求超时（' + Math.round(timeoutMs / 1000) + 's）', 'TIMEOUT')
     throw new ApiError((error && error.message) || '网络请求失败', 'NETWORK')
   } finally {
     if (timer) clearTimeout(timer)

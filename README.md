@@ -56,7 +56,7 @@ dsh plugin --profile desktop add dsh-remote-ssh
 
 Linux 支持 `/dev/ttyUSB*`、`/dev/ttyACM*`、`/dev/ttyS*`、`/dev/ttyAMA*`、`/dev/ttyTHS*`、`/dev/rfcomm*` 及指向这些设备的 `/dev/serial/by-id/*`，需要可用的 `stty`、`/proc` 和设备访问权限；不自动提权或更改用户组。Windows 使用 `COM1`–`COM4096` 和系统 Windows PowerShell 5.1/.NET `SerialPort`；具体驱动、虚拟 COM 与物理设备仍需在目标机器验收。无需额外安装 npm 原生模块。
 
-AI 可在审批后使用 `serial_list_ports`、`serial_list_sessions`、`serial_open`、`serial_read`、`serial_write` 和 `serial_close`；与工作台共享同一串口及输出，关闭连接会影响双方。打开或写入可能复位或控制设备，输出可能包含密码等敏感信息。插件不自动重连、重发或将串口数据写盘；数据仅在有界内存中保留，读者落后时会提示丢失。此功能面向交互式文本，不保证二进制或长时间日志无损传输。Linux 仅防止本插件重复打开，**不保证其他进程不能同时打开设备**。
+AI 可在审批后使用 `serial_list_ports`、`serial_list_sessions`、`serial_open`、`serial_read`、`serial_write` 和 `serial_close`；与工作台共享同一串口及输出，关闭连接会影响双方。打开或写入可能复位或控制设备，输出可能包含密码等敏感信息。插件不自动重连、重发或将串口数据写盘；数据仅在有界内存中保留，读者落后时会提示丢失。空闲时读取请求会退避，数据到达或用户输入会唤醒；事件流不可用时使用较快的轮询兜底。事件流中的串口输出通知只包含会话 ID 和版本、不包含正文或精确字节数，但事件订阅者仍可观察活动时间和大致批次数。此功能面向交互式文本，不保证二进制或长时间日志无损传输。Linux 仅防止本插件重复打开，**不保证其他进程不能同时打开设备**。
 
 ## 功能
 

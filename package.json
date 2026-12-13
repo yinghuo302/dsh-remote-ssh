@@ -80,7 +80,7 @@
     "test:system": "node scripts/check-system.mjs",
     "test:agent": "node scripts/test-ssh-agent.mjs",
     "test:pty": "node scripts/test-ssh-pty-real.mjs",
-    "test:serial": "node scripts/test-serial-manager.mjs && node scripts/test-serial-windows.mjs && node scripts/test-serial-ui-state.mjs && node scripts/test-serial-linux.mjs",
+    "test:serial": "node scripts/test-serial-manager.mjs && node scripts/test-serial-windows.mjs && node scripts/test-serial-ui-state.mjs && node scripts/test-rpc-timeout.mjs && node scripts/test-sse-origin.mjs && node scripts/test-serial-poller.mjs && node scripts/test-serial-linux.mjs",
     "test:workbench": "node scripts/test-workbench-ui.mjs",
     "test:ai": "node scripts/test-ai-tools.mjs && node scripts/test-server-persistence.mjs && node scripts/test-busybox-encoding.mjs && node scripts/test-ssh-shell-framing.mjs && node scripts/test-ssh-shell-compat.mjs && node scripts/test-isolation.mjs && node scripts/test-ui-sessions.mjs && node scripts/test-sftp-lazy.mjs && node scripts/test-session-ui.mjs",
     "test:release": "node --test scripts/test-release.mjs scripts/test-release-version.mjs scripts/test-release-git.mjs scripts/test-release-workflow.mjs",

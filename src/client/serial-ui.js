@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Btn, Checkbox, Field, Input, Modal, Select, Spinner, injectCss } from './ui.js'
 import { errorText, rpc } from './api.js'
 import { terminalTheme, useHostDark } from './appearance.js'
+import { createSerialPoller, serialIdleLimit } from './serial-poller.js'
 
 injectCss('serial-console', [
   '.lssh-serial-workspace{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}',
@@ -85,7 +86,7 @@ export function SerialDialog({ onClose, onOpen }) {
   e('p', { className: 'lssh-serial-note' }, '串口输出由工作台与获得批准的 AI 共享；不自动重连或保存输出。'))
 }
 
-export function SerialWorkspace({ session, visible, onMissing }) {
+export function SerialWorkspace({ session, visible, notificationsAvailable, onMissing }) {
   const dark = useHostDark()
   const [readProblem, setReadProblem] = useState('')
   const missing = useRef(onMissing)
@@ -93,6 +94,11 @@ export function SerialWorkspace({ session, visible, onMissing }) {
   const host = useRef(null)
   const termRef = useRef(null)
   const fitRef = useRef(null)
+  const pollerRef = useRef(null)
+  const previousVisible = useRef(visible)
+  const notificationRef = useRef(notificationsAvailable)
+  const previousNotifications = useRef(notificationsAvailable)
+  notificationRef.current = notificationsAvailable
   const status = useRef(session.status)
   status.current = session.status
   useEffect(() => {
@@ -103,8 +109,9 @@ export function SerialWorkspace({ session, visible, onMissing }) {
     termRef.current = term
     fitRef.current = fit
     let stopped = false
-    let timer = null
+    const readController = new AbortController()
     let cursor = 0
+    let dataVersion = -1
     let queued = 0
     let writeChain = Promise.resolve()
     const input = term.onData(text => {
@@ -117,27 +124,32 @@ export function SerialWorkspace({ session, visible, onMissing }) {
         for (let offset = 0; offset < bytes.length; offset += 16384) {
           if (stopped || status.current !== 'connected') throw new Error('串口已关闭，未发送的内容不会重放')
           await rpc('serial.write', { id: session.id, data: encode(bytes.subarray(offset, offset + 16384)) })
+          if (!stopped) poller.wake()
         }
       }).catch(error => { if (!stopped) term.write('\r\n\x1b[31m[串口写入失败：' + errorText(error) + ']\x1b[0m\r\n') })
         .finally(() => { queued -= bytes.length })
     })
-    const poll = async () => {
-      try {
-        const result = await rpc('serial.read', { id: session.id, cursor, maxBytes: 32768 })
-        if (stopped) return
+    const poller = createSerialPoller({
+      maxIdleMs: () => serialIdleLimit(session, notificationRef.current ? 5000 : 1000),
+      read: () => rpc('serial.read', { id: session.id, cursor, maxBytes: 32768 }, { signal: readController.signal, timeoutMs: 5000 }),
+      onResult(result) {
         setReadProblem('')
         if (result.dropped) term.write('\r\n\x1b[33m[串口输出已超出缓冲区，部分数据丢失]\x1b[0m\r\n')
         if (result.data) term.write(decode(result.data))
         cursor = result.cursor
-        timer = window.setTimeout(poll, result.more ? 0 : 150)
-      } catch (error) {
-        if (stopped) return
+        if (Number.isSafeInteger(result.dataVersion)) dataVersion = result.dataVersion
+      },
+      onError(error) {
         setReadProblem('串口读取中断：' + errorText(error))
-        if (error?.code === 'serial/not-found') { if (missing.current) void missing.current(); return }
-        timer = window.setTimeout(poll, 1000)
+        if (error?.code === 'serial/not-found') { if (missing.current) void missing.current(); return false }
       }
-    }
-    void poll()
+    })
+    pollerRef.current = poller
+    poller.start()
+    const onVisibility = () => { if (document.visibilityState === 'visible') poller.wake() }
+    const onOutput = event => { if (event.detail?.id === session.id && event.detail.version > dataVersion) poller.notify(event.detail.version) }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('dsh-serial-output', onOutput)
     const resize = () => { try { if (host.current && host.current.clientWidth && host.current.clientHeight) fit.fit() } catch {} }
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null
     observer?.observe(host.current)
@@ -145,7 +157,11 @@ export function SerialWorkspace({ session, visible, onMissing }) {
     window.requestAnimationFrame(resize)
     return () => {
       stopped = true
-      if (timer) window.clearTimeout(timer)
+      poller.stop()
+      readController.abort()
+      if (pollerRef.current === poller) pollerRef.current = null
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('dsh-serial-output', onOutput)
       observer?.disconnect()
       window.removeEventListener('resize', resize)
       input.dispose()
@@ -154,9 +170,17 @@ export function SerialWorkspace({ session, visible, onMissing }) {
       fitRef.current = null
     }
   }, [session.id])
+  useEffect(() => {
+    if (previousNotifications.current !== notificationsAvailable) pollerRef.current?.wake()
+    previousNotifications.current = notificationsAvailable
+  }, [notificationsAvailable])
   useEffect(() => { if (termRef.current) termRef.current.options.theme = terminalTheme(dark) }, [dark])
   useEffect(() => { if (termRef.current) termRef.current.options.disableStdin = session.status !== 'connected' }, [session.status])
-  useEffect(() => { if (visible) window.requestAnimationFrame(() => { try { fitRef.current?.fit(); termRef.current?.focus() } catch {} }) }, [visible])
+  useEffect(() => {
+    if (visible && !previousVisible.current) pollerRef.current?.wake()
+    previousVisible.current = visible
+    if (visible) window.requestAnimationFrame(() => { try { fitRef.current?.fit(); termRef.current?.focus() } catch {} })
+  }, [visible])
   const description = session.status === 'connected' ? `${session.path} · ${session.baudRate} baud · ${session.dataBits}${session.parity === 'none' ? 'N' : session.parity === 'even' ? 'E' : 'O'}${session.stopBits}` : session.error || (session.status === 'opening' ? '正在连接…' : '串口已断开')
   return e('div', { className: 'lssh-serial-workspace', hidden: !visible },
     e('div', { className: 'lssh-serial-info' + (session.status === 'error' || readProblem ? ' is-error' : ''), role: 'status', 'aria-live': 'polite' }, readProblem || description),
