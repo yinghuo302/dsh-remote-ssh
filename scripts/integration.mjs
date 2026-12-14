@@ -427,7 +427,14 @@ try {
       const list = await tools.get('ssh_list_servers').execute()
       expect(list.servers.some(item => item.id === created.serverId && item.state.status === 'disconnected'), 'UI 已连接时 AI 仍未连接', list)
       const before = created.mock1.stats.auths
-      const connection = await tools.get('ssh_connect').execute({ serverId: created.serverId })
+      async function approvedConnection(name) {
+        const token = Symbol(name)
+        const args = { serverId: created.serverId }
+        const decision = await gate({ name, token, arguments: args }, async () => ({ kind: 'allow' }))
+        if (decision.kind !== 'ask' || !decision.displayReason.zh.includes('tester@127.0.0.1:')) throw new Error('Missing SSH approval target')
+        return tools.get(name).execute(args, { token })
+      }
+      const connection = await approvedConnection('ssh_connect')
       expect(connection.state.status !== 'connected', 'AI 启动独立连接', connection)
       await services.aiSsh.requireReady(created.serverId)
       expect(created.mock1.stats.auths === before + 1, '独立 SSH 认证', created.mock1.stats.auths)
@@ -447,7 +454,7 @@ try {
       await rpcOk('servers.connect', { id: created.serverId })
       await services.ssh.requireReady(created.serverId)
       restoreUi = false
-      await tools.get('ssh_disconnect').execute({ serverId: created.serverId })
+      await approvedConnection('ssh_disconnect')
       expect((await serverState(created.serverId)).status === 'connected', '断开 AI 不影响 UI 连接', await serverState(created.serverId))
       return '独立认证、经审批执行与断开均不影响 UI'
     } finally {

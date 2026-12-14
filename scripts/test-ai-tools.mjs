@@ -12,9 +12,10 @@ const ctx = {
   }
 }
 let state = 'disconnected'
+const sensitive = { error: { message: '/home/private-user/.ssh/private-key' }, fingerprint: { sha256: 'secret' }, since: 12, future: { secret: true } }
 let seenSignal
 const hub = { services: {
-  store: { read: () => ({ servers: [{ id: 'one', host: 'example', username: 'u', secret: { password: 'secret-ciphertext' } }] }) },
+  store: { read: () => ({ servers: [{ id: 'one', name: '设备一', host: 'private-host.example', port: 2222, username: 'private-user', auth: 'key', keyPath: '/home/private-user/.ssh/private-key', agentSocket: '/tmp/private-agent.sock', hostFingerprint: { sha256: 'private-fingerprint' }, secret: { password: 'secret-ciphertext', privateKey: 'secret-private-key' }, futureField: { nested: 'future-secret' } }, { id: 'two', name: { nested: 'name-secret' }, host: 'fallback-private-host' }] }) },
   serial: {
     listPorts: async () => ({ ports: [{ path: 'COM1' }] }),
     list: () => ({ sessions: [{ id: 'serial_1' }] }),
@@ -24,18 +25,45 @@ const hub = { services: {
     close: async () => ({ closed: true })
   },
   aiSsh: {
-    getState: () => ({ status: state }),
-    connect: () => { state = 'connecting'; return { status: state } },
-    disconnect: () => { state = 'disconnected'; return { status: state } },
+    getActiveTarget: () => null,
+    getState: id => id === 'two' ? { ...sensitive, status: 'unsafe-text', authPending: true, hostKeyPending: true } : { ...sensitive, status: state },
+    connect: () => { state = 'connecting'; return { ...sensitive, status: state } },
+    disconnect: () => { state = 'disconnected'; return { ...sensitive, status: state } },
     execForAi: async (_id, command, signal) => { seenSignal = signal; return { code: 0, stdout: command, stderr: '', truncated: false } }
   }
 } }
 const dispose = registerAiTools(ctx, hub)
 assert.equal(tools.size, 10)
 const list = await tools.get('ssh_list_servers').execute()
-assert.equal(list.servers[0].id, 'one')
-assert.ok(!JSON.stringify(list).includes('secret-ciphertext'))
-assert.equal((await tools.get('ssh_connect').execute({ serverId: 'one' })).state.status, 'connecting')
+assert.deepEqual(list, { servers: [
+  { id: 'one', name: '设备一', state: { status: 'disconnected' } },
+  { id: 'two', name: 'two', state: { status: 'unknown', authPending: true, hostKeyPending: true } }
+] })
+assert.deepEqual(JSON.parse(tools.get('ssh_list_servers').output.render({}, list)[0].text), list)
+const args = { serverId: 'one' }
+async function approve(name) {
+  const token = Symbol(name)
+  const decision = await gate({ name, token, arguments: args }, async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'ask')
+  for (const message of [decision.displayReason.zh, decision.displayReason.en]) {
+    assert.match(message, /private-user@private-host.example:2222 · 设备一/)
+    assert.doesNotMatch(message, /private-key|agent.sock|ciphertext/)
+  }
+  assert.doesNotMatch(decision.reason, /private-host|private-user/)
+  return { token }
+}
+await approve('ssh_exec')
+await assert.rejects(tools.get('ssh_connect').execute(args), /approval/)
+const stale = await approve('ssh_connect')
+const read = hub.services.store.read
+hub.services.store.read = () => ({ servers: [{ id: 'one', host: '::1', username: 'tester', name: '::1' }] })
+assert.equal((await tools.get('ssh_list_servers').execute()).servers[0].name, 'one')
+const ipv6 = await gate({ name: 'ssh_connect', token: Symbol(), arguments: args }, async () => ({ kind: 'allow' }))
+assert.ok(ipv6.displayReason.zh.includes('tester@[::1]:22'))
+await assert.rejects(tools.get('ssh_connect').execute(args, stale), /changed/)
+assert.equal(state, 'disconnected')
+hub.services.store.read = read
+assert.deepEqual(await tools.get('ssh_connect').execute(args, await approve('ssh_connect')), { serverId: 'one', state: { status: 'connecting' } })
 const signal = new AbortController().signal
 await assert.rejects(tools.get('ssh_exec').execute({ serverId: 'one', command: 'pwd' }, { signal }), /not connected/)
 state = 'connected'
@@ -43,12 +71,13 @@ const token = Symbol('test')
 await gate({ name: 'ssh_exec', token, arguments: { serverId: 'one', command: 'pwd' } }, async () => ({ kind: 'allow' }))
 assert.equal((await tools.get('ssh_exec').execute({ serverId: 'one', command: 'pwd' }, { signal, token })).stdout, 'pwd')
 assert.equal(seenSignal, signal)
-assert.equal((await tools.get('ssh_disconnect').execute({ serverId: 'one' })).state.status, 'disconnected')
+assert.deepEqual(await tools.get('ssh_disconnect').execute(args, await approve('ssh_disconnect')), { serverId: 'one', state: { status: 'disconnected' } })
 assert.equal((await gate({ name: 'ssh_exec', token: Symbol(), arguments: { serverId: 'one' } }, async () => ({ kind: 'allow' }))).kind, 'ask')
-hub.services.store.read = () => ({ servers: [{ id: 'one', aiExecMode: 'shell-pty', aiPtyWake: true }] })
+hub.services.store.read = () => ({ servers: [{ id: 'one', host: 'example', username: 'tester', aiExecMode: 'shell-pty', aiPtyWake: true }] })
 const wakeApproval = await gate({ name: 'ssh_exec', token: Symbol(), arguments: { serverId: 'one', command: 'pwd' } }, async () => ({ kind: 'allow' }))
 assert.equal(wakeApproval.kind, 'ask')
 assert.match(wakeApproval.reason, /first sends Enter/)
+assert.match(wakeApproval.displayReason.zh, /tester@example:22.*先发送回车/)
 const existingAsk = await gate({ name: 'ssh_exec', token: Symbol(), arguments: { serverId: 'one' } }, async () => ({ kind: 'ask', reason: 'original', displayReason: { en: 'original' } }))
 assert.match(existingAsk.reason, /original.*first sends Enter/)
 assert.match(existingAsk.displayReason.en, /original.*first sends Enter/)

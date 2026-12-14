@@ -155,7 +155,14 @@ try {
   check('首次连接要求确认主机指纹（TOFU）', tofu)
   check('servers.connect 建立会话', connected.status === 'connected', 'attempt=' + (connected.attempt || 0))
 
-  await aiTools.get('ssh_connect').execute({ serverId })
+  async function approvedConnection(name) {
+    const token = Symbol(name)
+    const args = { serverId }
+    const decision = await toolEvents.get('tools/pre-execute')({ name, token, arguments: args }, async () => ({ kind: 'allow' }))
+    if (decision.kind !== 'ask' || !decision.displayReason.zh.includes('tester@127.0.0.1:')) throw new Error('Missing SSH approval target')
+    return aiTools.get(name).execute(args, { token })
+  }
+  await approvedConnection('ssh_connect')
   let aiConnected = false
   for (let i = 0; i < 200 && !aiConnected; i++) {
     const listed = await aiTools.get('ssh_list_servers').execute()
@@ -175,7 +182,14 @@ try {
   await toolEvents.get('tools/pre-execute')({ name: 'ssh_exec', token: liveToken, arguments: args }, async () => ({ kind: 'allow' }))
   const aiResult = await aiTools.get('ssh_exec').execute(args, { signal: new AbortController().signal, token: liveToken })
   check('bundle 审批绑定的 AI exec 正常执行', aiResult.code === 0 && aiResult.stdout.includes('Linux'))
-  await aiTools.get('ssh_disconnect').execute({ serverId })
+  await rpc('servers.save', { server: { id: serverId, name: draft.host } })
+  await rpc('servers.save', { server: { id: serverId, host: '192.0.2.10' } })
+  const renamed = (await aiTools.get('ssh_list_servers').execute()).servers.find(item => item.id === serverId)
+  check('默认名称不泄露新旧主机地址', renamed?.name === serverId)
+  const reuse = await toolEvents.get('tools/pre-execute')({ name: 'ssh_connect', token: Symbol(), arguments: { serverId } }, async () => ({ kind: 'allow' }))
+  check('修改地址后拒绝复用旧 AI 连接', reuse.kind === 'deny')
+  await approvedConnection('ssh_disconnect')
+  await rpc('servers.save', { server: { id: serverId, host: draft.host } })
 
   // 3) SFTP 能力（走内联 ssh2 的 SFTP 客户端）
   const home = await rpc('ssh.home', { serverId })

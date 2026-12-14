@@ -21281,6 +21281,7 @@ function createServers(hub, services) {
     if (identityChanged || aiExecMode !== "shell-pty") aiPtyWake = false;
     let name2 = typeof input.name === "string" ? input.name.trim().slice(0, MAX_NAME) : "";
     if (!name2) name2 = existing && existing.name || host;
+    if (existing && existing.name === existing.host && name2 === existing.host) name2 = host;
     const now = Date.now();
     const record = existing ? { ...existing } : { id: hub.newId("srv"), createdAt: now, hostFingerprint: null, lastConnectedAt: 0 };
     record.name = name2;
@@ -22629,6 +22630,7 @@ function createSshManager(hub, services) {
       };
       session.handshake = { settle };
       session.connecting = true;
+      session.connectedTarget = { host: record.host, port: Number(record.port) || 22, username: record.username };
       session.hostKeyError = null;
       session.authAttempts = 0;
       session.credentials = null;
@@ -22673,7 +22675,6 @@ function createSshManager(hub, services) {
           hub.log("warn", "setNoDelay 失败：" + messageOf(error));
         }
         session.connected = true;
-        session.connectedTarget = { host: record.host, port: Number(record.port) || 22, username: record.username };
         session.everConnected = true;
         session.retryCount = 0;
         session.attempt = 0;
@@ -23434,6 +23435,10 @@ function createSshManager(hub, services) {
   }
   hub.onDispose(dispose);
   const manager = {
+    getActiveTarget(serverId2) {
+      const session = sessions.get(serverId2);
+      return session?.connected || session?.connecting ? { ...session.connectedTarget } : null;
+    },
     getState,
     listStates,
     listPendingHostkeys,
@@ -27822,22 +27827,92 @@ function install14(hub, services) {
 
 // lib/ai-tools.js
 var names = /* @__PURE__ */ new Set(["ssh_connect", "ssh_disconnect", "ssh_exec", "serial_list_ports", "serial_list_sessions", "serial_open", "serial_read", "serial_write", "serial_close"]);
+var connectionStatuses = ["disconnected", "connecting", "authenticating", "connected", "retrying", "error", "unknown"];
+function aiConnectionState(value) {
+  const state = { status: connectionStatuses.includes(value?.status) ? value.status : "unknown" };
+  if (value?.hostKeyPending === true) state.hostKeyPending = true;
+  if (value?.authPending === true) state.authPending = true;
+  return state;
+}
+function serverAlias(record) {
+  const name2 = typeof record.name === "string" ? record.name.trim() : "";
+  return name2 && name2 !== record.host && name2 !== record.keyPath && name2 !== record.agentSocket ? name2 : record.id;
+}
+function approvalDisplay(server, action, decision, reason) {
+  const clean = (value) => String(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
+  const host = clean(server.host);
+  const address = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  const target = `${clean(server.username)}@${address}:${Number(server.port) || 22} · ${clean(serverAlias(server))}`;
+  const zh = action === "ssh_connect" ? "连接远程环境" : action === "ssh_disconnect" ? "断开 AI 连接" : "在远程环境执行命令";
+  const warning = action !== "ssh_exec" ? "" : "远程命令不受本地沙箱限制。" + (server.aiExecMode === "shell-pty" && server.aiPtyWake === true ? "将先发送回车，再发送命令，不确认 shell 是否就绪；两者都可能影响交互提示。" : "");
+  const previous = decision.displayReason || {};
+  const display = {};
+  for (const locale of /* @__PURE__ */ new Set(["en", "zh", ...Object.keys(previous)])) {
+    const chinese = /^zh(?:-|$)/i.test(locale);
+    display[locale] = [chinese ? `${zh}：${target}` : `SSH target: ${target}.`, previous[locale] || previous.en || decision.reason, chinese ? warning : reason].filter(Boolean).join(" ");
+  }
+  return display;
+}
 var output = {
   schema: { type: "object", additionalProperties: true },
   render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
+};
+var serverListOutput = {
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["servers"],
+    properties: {
+      servers: { type: "array", items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "name", "state"],
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          state: { type: "object", additionalProperties: false, required: ["status"], properties: {
+            status: { type: "string", enum: connectionStatuses },
+            hostKeyPending: { type: "boolean" },
+            authPending: { type: "boolean" }
+          } }
+        }
+      } }
+    }
+  },
+  render: output.render
 };
 var serverId = { type: "string", description: "ID from ssh_list_servers." };
 var params = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 function registerAiTools(ctx, hub) {
   const approvedProfiles = /* @__PURE__ */ new Map();
+  function approvalServer(action, id2) {
+    const record = loadServers(hub.services.store).find((item) => item.id === id2);
+    if (!record) return null;
+    const target = hub.services.aiSsh.getActiveTarget(id2);
+    if (!target || target.host === record.host && target.port === (Number(record.port) || 22) && target.username === record.username) return record;
+    return action === "ssh_disconnect" ? { ...record, ...target, name: record.id } : null;
+  }
+  function changeConnection(action, args, exec) {
+    const approved = approvedProfiles.get(exec?.token);
+    approvedProfiles.delete(exec?.token);
+    const server = approvalServer(action, args.serverId);
+    if (!server || approved?.action !== action || approved.profile !== aiExecutionProfile(server)) {
+      throw new Error("SSH target unavailable or changed; request approval again.");
+    }
+    const result = action === "ssh_connect" ? hub.services.aiSsh.connect(args.serverId) : hub.services.aiSsh.disconnect(args.serverId);
+    return { serverId: args.serverId, state: aiConnectionState(result) };
+  }
   const definitions = [
     {
       name: "ssh_list_servers",
-      description: "List saved remote SSH servers, user-selected AI execution mode and AI connection status, without credentials. AI connections are separate from the SSH workspace.",
+      description: "List saved server IDs, user-defined names and AI connection status. Pending host-key or authentication prompts require the user to act in the SSH workspace. AI connections are separate from the workspace.",
       parameters: params({}),
-      output,
+      output: serverListOutput,
       async execute() {
-        return { servers: loadServers(hub.services.store).map((record) => ({ ...buildServerView(record), state: hub.services.aiSsh.getState(record.id) })) };
+        return { servers: loadServers(hub.services.store).map((record) => {
+          const name2 = serverAlias(record);
+          return { id: record.id, name: name2, state: aiConnectionState(hub.services.aiSsh.getState(record.id)) };
+        }) };
       }
     },
     {
@@ -27845,8 +27920,8 @@ function registerAiTools(ctx, hub) {
       description: "Start or reuse a persistent SSH connection to a saved server. Returns immediately; first-time host key verification or interactive authentication must be completed by the user in the SSH workspace. Check status with ssh_list_servers.",
       parameters: params({ serverId }, ["serverId"]),
       output,
-      async execute(args) {
-        return { serverId: args.serverId, state: hub.services.aiSsh.connect(args.serverId) };
+      async execute(args, exec) {
+        return changeConnection("ssh_connect", args, exec);
       }
     },
     {
@@ -27854,8 +27929,8 @@ function registerAiTools(ctx, hub) {
       description: "Disconnect the AI SSH connection and stop its automatic retries without affecting the SSH workspace connection.",
       parameters: params({ serverId }, ["serverId"]),
       output,
-      async execute(args) {
-        return { serverId: args.serverId, state: hub.services.aiSsh.disconnect(args.serverId) };
+      async execute(args, exec) {
+        return changeConnection("ssh_disconnect", args, exec);
       }
     },
     {
@@ -27930,10 +28005,10 @@ function registerAiTools(ctx, hub) {
       async execute(args, exec) {
         if (typeof args.command !== "string" || !args.command.trim()) throw new Error("command must not be empty");
         if (hub.services.aiSsh.getState(args.serverId).status !== "connected") throw new Error("Server is not connected; check ssh_list_servers and finish any host key or authentication prompt in the SSH workspace.");
-        const profile = approvedProfiles.get(exec.token);
+        const approved = approvedProfiles.get(exec.token);
         approvedProfiles.delete(exec.token);
-        if (!profile) throw new Error("SSH execution settings were not bound to approval; request approval again");
-        return hub.services.aiSsh.execForAi(args.serverId, args.command, exec.signal, profile);
+        if (approved?.action !== "ssh_exec") throw new Error("SSH execution settings were not bound to approval; request approval again");
+        return hub.services.aiSsh.execForAi(args.serverId, args.command, exec.signal, approved.profile);
       }
     }
   ];
@@ -27943,11 +28018,12 @@ function registerAiTools(ctx, hub) {
     disposers.push(ctx.on("tools/pre-execute", async (exec, next) => {
       const decision = await next();
       if (!names.has(exec.name) || decision.kind === "deny" || decision.kind === "cancel") return decision;
-      const server = exec.name === "ssh_exec" && exec.arguments && typeof exec.arguments === "object" ? loadServers(hub.services.store).find((item) => item.id === exec.arguments.serverId) : null;
+      const server = exec.name.startsWith("ssh_") && exec.arguments && typeof exec.arguments === "object" ? approvalServer(exec.name, exec.arguments.serverId) : null;
       const reason = exec.name.startsWith("serial_") ? "Access host serial hardware and its potentially sensitive output; opening or writing can reset or control the device." : exec.name === "ssh_exec" ? server?.aiExecMode === "shell-pty" && server?.aiPtyWake === true ? "Remote execution is outside the local sandbox. The selected PTY mode first sends Enter, then sends the command without confirming shell readiness; either may affect an interactive prompt." : "Remote SSH command execution is not confined by the local sandbox." : exec.name === "ssh_disconnect" ? "Disconnect the AI SSH connection." : "Connect to a remote SSH server.";
-      if (exec.name === "ssh_exec") {
-        if (typeof exec.token !== "symbol" || !server) return { kind: "deny", reason: "SSH server configuration is unavailable; reconnect and try again." };
-        approvedProfiles.set(exec.token, aiExecutionProfile(server));
+      if (exec.name.startsWith("ssh_")) {
+        if (typeof exec.token !== "symbol" || !server) return { kind: "deny", reason: "SSH target unavailable or changed; check the workspace and disconnect any stale AI session before reconnecting." };
+        approvedProfiles.set(exec.token, { action: exec.name, profile: aiExecutionProfile(server) });
+        return { kind: "ask", reason: [decision.reason, reason].filter(Boolean).join(" "), displayReason: approvalDisplay(server, exec.name, decision, reason) };
       }
       if (decision.kind === "ask") {
         const displayReason = decision.displayReason && Object.fromEntries(Object.entries(decision.displayReason).map(([locale, text]) => [locale, text + " " + reason]));

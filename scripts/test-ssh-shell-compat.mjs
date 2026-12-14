@@ -116,7 +116,10 @@ try {
   assert.equal(hub.services.servers.save({ server: { id: wake.id, aiPtyWake: true } }).server.aiPtyWake, true)
   const changed = hub.services.servers.save({ server: { id: wake.id, host: '127.0.0.2', aiPtyWake: true } }).server
   assert.equal(changed.aiPtyWake, false, 'changing target revokes wake permission')
-  await assert.rejects(run(wake.id, 'echo SHOULD_NOT_EXECUTE'), error => error.code === 'ssh/target-changed')
+  const changedArgs = { serverId: wake.id, command: 'echo SHOULD_NOT_EXECUTE' }
+  const blocked = await gate({ name: 'ssh_exec', token: Symbol(), arguments: changedArgs }, async () => ({ kind: 'allow' }))
+  assert.equal(blocked.kind, 'deny', 'do not ask for approval against the wrong target')
+  await assert.rejects(hub.services.aiSsh.execForAi(wake.id, changedArgs.command, signal, 'stale'), error => error.code === 'ssh/target-changed')
   assert.equal(wake.mock.stats.shells, 2, 'changing target must not send to the old connection')
   hub.services.aiSsh.disconnect(wake.id)
 
