@@ -7,8 +7,9 @@ const workflow = parse(readFileSync('.github/workflows/build.yml', 'utf8'))
 
 test('build workflow tests and packs without changing or publishing versions', () => {
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'))
-  assert.ok(Object.hasOwn(workflow.on, 'push'))
-  assert.ok(Object.hasOwn(workflow.on, 'pull_request'))
+  assert.equal(workflow.on.push, undefined)
+  assert.equal(workflow.on.pull_request, undefined)
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'])
   assert.equal(workflow.permissions.contents, 'read')
   const job = workflow.jobs.build
   assert.deepEqual(job.strategy.matrix.os, ['ubuntu-latest', 'windows-latest'])
