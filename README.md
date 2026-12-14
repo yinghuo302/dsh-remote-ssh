@@ -144,19 +144,19 @@ GitHub Release 的标签、校验、打包与发布流程见 [PUBLISH.md](./PUBL
 
 发布包里只有构建产物（`host/index.js` + `client/client.js`），**运行期不装任何 npm 依赖**：`ssh2` 已被打进 `host/index.js`，其 `cpu-features` / `sshcrypto.node` 两个原生加速项在运行时解析失败会被 ssh2 自身吞掉并回退纯 JS，所以用户不需要（也不会被要求）批准任何 install 脚本。
 
-构建依赖装在插件目录之外，避免污染运行时依赖：
+需要 Node.js 22 或更新版本，以及 npm。从**仓库根目录**执行（使用 `npm run`，不要用 pnpm/yarn 启动依赖准备）：
 
 ```bash
-mkdir dsh-remote-ssh-build && cd dsh-remote-ssh-build
-pnpm init && pnpm add -D esbuild ssh2 @xterm/xterm @xterm/addon-fit @xterm/addon-search @xterm/addon-webgl \
-  @codemirror/state @codemirror/view @codemirror/commands @codemirror/language @codemirror/theme-one-dark \
-  @codemirror/legacy-modes @codemirror/lang-{javascript,python,html,css,json,markdown,xml,sql,cpp,java,rust,go,php}
-
-cd ..            # 回到插件目录
-npm run build    # 宿主 → host/index.js（含 ssh2），客户端 → client/client.js
-npm run smoke    # 宿主离线冒烟：装配 10 个模块、检查 43 个端点
-npm run check    # 发布包自检：真 http + 假 SSH 服务器，11 项全链路
+npm run setup:build  # 按 build-deps/package-lock.json 安装依赖并创建本地链接
+npm run build        # 生成 host/index.js、client/client.js 和 client/popout.js
+# 以下测试面向 Linux/macOS；Windows 的串口测试由 Build 工作流单独运行
+npm run test:ai      # SSH、AI 和兼容性测试
+npm run smoke        # 宿主离线冒烟
+npm run check        # 真实本地 HTTP + 模拟 SSH 服务的 bundle 自检
+node scripts/integration.mjs  # 完整集成测试
 ```
+
+根目录的 `package.json` 是插件包清单；`build-deps/package.json` 是仅供开发和 CI 使用的私有构建依赖清单。分开是为了让插件发布包保持零运行时 npm 依赖，使用者安装插件时不必安装编译器或批准原生模块安装脚本。`setup:build` 在没有构建依赖目录时按锁文件安装并禁用依赖安装脚本，默认支持 Linux/macOS 的目录链接和 Windows 的 junction；已有 `build-deps/node_modules` 会先检查 npm 依赖关系并复用，绝不清空；此检查不验证每个文件的完整性，严格复现建议使用干净克隆。如果根目录已存在不同的 `node_modules` 或 npm 检查到已有构建依赖存在关系错误，会报错并保留原目录，请先自行检查和处理，不会自动删除。可用 `DSH_SSH_BUILD_ROOT` 显式覆盖构建依赖目录；若项目根目录解析到不同位置的依赖，构建会报错而不混用。源码测试仍需从项目根目录正常解析 `ssh2` 和测试依赖。如果已有 `node_modules` 指向仓库外的目录，请勿在仓库根目录运行会整理依赖的安装/执行命令，以免影响该链接目标。
 
 `host/index.js` 与 `client/client.js` 都是**提交进仓库的构建产物**（用户装包时不需要构建）。
 

@@ -21,7 +21,8 @@ test('release is manually orchestrated and derives next dev after verified relea
   assert.equal(workflow.jobs.verify.steps.find(step => step.uses === 'actions/checkout@v4').with.ref, 'refs/tags/${{ needs.prepare.outputs.tag }}')
   assert.deepEqual(workflow.jobs.release.needs, ['prepare', 'verify', 'serial-windows'])
   assert.equal(workflow.jobs['serial-windows']['runs-on'], 'windows-latest')
-  assert.match(workflow.jobs.verify.steps.find(step => step.name === 'Build and test').run, /npm run test:serial/)
+  assert.match(workflow.jobs.verify.steps.find(step => step.name === 'Test serial and workbench').run, /npm run test:serial/)
+  assert.match(workflow.jobs.verify.steps.find(step => step.name === 'End-to-end integration').run, /integration\.mjs/)
   assert.deepEqual(workflow.jobs['next-dev'].needs, ['prepare', 'release'])
   const asset = workflow.jobs.verify.steps.find(step => step.uses === 'actions/upload-artifact@v4').with.path
   assert.match(asset, /needs\.prepare\.outputs\.asset/)

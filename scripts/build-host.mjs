@@ -7,24 +7,32 @@
 //   require('cpu-features') 与 require('./crypto/build/Release/sshcrypto.node')
 // 源码里都在 try/catch 内，运行时解析失败会被吞掉，ssh2 自动回退纯 JS 实现。
 
-import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertBuildResolution, assertMetafileDependencies } from './build-resolution.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const buildRoot = process.env.DSH_SSH_BUILD_ROOT ? resolve(process.env.DSH_SSH_BUILD_ROOT) : resolve(root, '..', 'dsh-remote-ssh-build')
+const buildRoot = process.env.DSH_SSH_BUILD_ROOT ? resolve(process.env.DSH_SSH_BUILD_ROOT) : join(root, 'build-deps')
 const requireFromBuild = createRequire(join(buildRoot, 'package.json'))
-const { build } = requireFromBuild('esbuild')
+assertBuildResolution(root, buildRoot, ['esbuild', 'ssh2'])
+let build
+try { ({ build } = requireFromBuild('esbuild')) } catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error
+  throw new Error(`无法从 ${buildRoot} 加载 esbuild；请先在仓库根目录运行 npm run setup:build，或检查 DSH_SSH_BUILD_ROOT。`, { cause: error })
+}
 
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const outFile = join(root, 'host', 'index.js')
 mkdirSync(join(root, 'host'), { recursive: true })
 
 const result = await build({
+  absWorkingDir: root,
   entryPoints: [join(root, 'index.js')],
   outfile: outFile,
+  write: false,
   bundle: true,
   format: 'esm',
   platform: 'node',
@@ -53,6 +61,10 @@ const result = await build({
   logLevel: 'warning',
 })
 
+assertMetafileDependencies(root, buildRoot, result.metafile)
+const output = result.outputFiles.find(file => resolve(file.path) === resolve(outFile))
+if (!output) throw new Error('宿主构建没有生成预期输出')
+writeFileSync(outFile, output.contents)
 const size = statSync(outFile).size
 const outputs = (result.metafile && result.metafile.outputs) || {}
 const entryOut = Object.keys(outputs)[0]

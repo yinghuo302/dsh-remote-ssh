@@ -2,6 +2,10 @@
 
 本仓库只发布 GitHub Release 安装包，不会自动发布 npm。发布前请确认代码已推送到默认分支，并在 `CHANGELOG.md` 的 `[Unreleased]` 下写好非空更新说明。
 
+## 只构建（不发版）
+
+在 GitHub Actions → **Build** → **Run workflow** 选择要构建的分支。它也会在 push 和 pull request 时运行；Linux 和 Windows 均执行干净安装与构建，Linux 还运行完整测试，并将当前 `package.json` 版本的 `.tgz` 上传为该次 Actions 的 artifact（保留 14 天）。它不会修改仓库的版本或更新日志、向仓库创建提交/tag、推送分支、创建 GitHub Release 或发布 npm 包；发布辅助测试会在临时目录内创建本地 Git 仓库和本地提交/tag，不会推送到 GitHub。Actions artifact 与正式 Release 附件不同。
+
 ## 发版
 
 在 GitHub Actions → **Release** → **Run workflow** 中选择默认分支：

@@ -72,6 +72,9 @@
     "access": "public"
   },
   "scripts": {
+    "setup:build": "node scripts/setup-build.mjs",
+    "test:build-setup": "node scripts/test-build-setup.mjs",
+    "test:integration-recovery": "node scripts/test-integration-recovery.mjs",
     "build": "node scripts/build-host.mjs && node scripts/build.mjs",
     "build:host": "node scripts/build-host.mjs",
     "build:client": "node scripts/build.mjs",
@@ -83,7 +86,7 @@
     "test:serial": "node scripts/test-serial-manager.mjs && node scripts/test-serial-windows.mjs && node scripts/test-serial-ui-state.mjs && node scripts/test-rpc-timeout.mjs && node scripts/test-sse-origin.mjs && node scripts/test-serial-poller.mjs && node scripts/test-serial-linux.mjs",
     "test:workbench": "node scripts/test-workbench-ui.mjs",
     "test:ai": "node scripts/test-ai-tools.mjs && node scripts/test-server-persistence.mjs && node scripts/test-busybox-encoding.mjs && node scripts/test-ssh-shell-framing.mjs && node scripts/test-ssh-shell-compat.mjs && node scripts/test-isolation.mjs && node scripts/test-ui-sessions.mjs && node scripts/test-sftp-lazy.mjs && node scripts/test-session-ui.mjs",
-    "test:release": "node --test scripts/test-release.mjs scripts/test-release-version.mjs scripts/test-release-git.mjs scripts/test-release-workflow.mjs",
+    "test:release": "node --test scripts/test-release.mjs scripts/test-release-version.mjs scripts/test-release-git.mjs scripts/test-release-workflow.mjs scripts/test-build-workflow.mjs",
     "mock": "node scripts/serve-mock.mjs"
   }
 }

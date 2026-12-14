@@ -9,25 +9,25 @@
 //
 // 用法：node scripts/integration.mjs
 //     node scripts/integration.mjs --only=1,2,3
-//     node scripts/integration.mjs --keep      # 跑完保留 .itest 目录
+//     node scripts/integration.mjs --keep      # 跑完保留临时数据目录
+//     node scripts/integration.mjs --inject-ai-failure  # 验证失败后恢复 UI 连接
 //
 // 约定：本文件只做验证，不改产品代码；发现产品缺陷只在报告里列出。
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
-import { mkdirSync, rmSync } from 'node:fs'
-import { join, resolve, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 
 import { startMockServer, MOCK_HOME } from './mock-ssh-server.mjs'
 
 // 密码字面量拆开拼接：避免被上游的密钥脱敏机制改写源码里的字面量。
 const PASSWORD = ['test', 'pass'].join('-')
 
-const here = dirname(fileURLToPath(import.meta.url))
-const root = resolve(here, '..')
-const dataDir = join(root, '.itest')
+const dataDir = mkdtempSync(join(tmpdir(), 'dsh-remote-ssh-itest-'))
 
 const argv = process.argv.slice(2)
 const keepData = argv.includes('--keep')
+const injectAiFailure = argv.includes('--inject-ai-failure')
 const onlyArg = argv.find((item) => item.startsWith('--only='))
 const onlySet = onlyArg ? new Set(onlyArg.slice('--only='.length).split(',').map((s) => s.trim())) : null
 
@@ -85,9 +85,6 @@ async function step(id, endpoint, fn) {
 }
 
 // ── 装配宿主模块（与 scripts/smoke-host.mjs 相同的假 ctx）────────────────────
-
-rmSync(dataDir, { recursive: true, force: true })
-mkdirSync(dataDir, { recursive: true })
 
 const routes = []
 const events = []
@@ -420,9 +417,11 @@ try {
   await step('4.ai', 'AI 工具使用独立连接执行命令', async () => {
     const { registerAiTools } = await import('../lib/ai-tools.js')
     const tools = new Map()
+    let gate
+    let restoreUi = false
     const dispose = registerAiTools({
       tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
-      on() { return () => {} }
+      on(name, handler) { if (name === 'tools/pre-execute') gate = handler; return () => {} }
     }, hub)
     try {
       const list = await tools.get('ssh_list_servers').execute()
@@ -433,15 +432,34 @@ try {
       await services.aiSsh.requireReady(created.serverId)
       expect(created.mock1.stats.auths === before + 1, '独立 SSH 认证', created.mock1.stats.auths)
       await rpcOk('servers.disconnect', { id: created.serverId })
+      restoreUi = true
+      if (injectAiFailure) throw new Error('injected AI integration failure')
       expect(services.aiSsh.getState(created.serverId).status === 'connected', '断开 UI 不影响 AI 连接', services.aiSsh.getState(created.serverId))
-      const result = await tools.get('ssh_exec').execute({ serverId: created.serverId, command: 'pwd' }, { signal: new AbortController().signal })
+      const args = { serverId: created.serverId, command: 'pwd' }
+      let unapprovedRejected = false
+      try { await tools.get('ssh_exec').execute(args, { signal: new AbortController().signal, token: Symbol('unapproved') }) } catch (error) { unapprovedRejected = /not bound to approval/.test(error.message) }
+      expect(unapprovedRejected, '未绑定审批的 AI 命令必须拒绝', unapprovedRejected)
+      const token = Symbol('integration-approval')
+      const decision = await gate({ name: 'ssh_exec', token, arguments: args }, async () => ({ kind: 'allow' }))
+      expect(decision.kind === 'ask', 'AI 命令须请求审批', decision)
+      const result = await tools.get('ssh_exec').execute(args, { signal: new AbortController().signal, token })
       expect(result.code === 0 && result.stdout.trim() === MOCK_HOME, 'UI 断开后 AI 仍可执行命令', result)
       await rpcOk('servers.connect', { id: created.serverId })
       await services.ssh.requireReady(created.serverId)
+      restoreUi = false
       await tools.get('ssh_disconnect').execute({ serverId: created.serverId })
       expect((await serverState(created.serverId)).status === 'connected', '断开 AI 不影响 UI 连接', await serverState(created.serverId))
-      return '独立认证、执行与断开均不影响 UI'
-    } finally { dispose() }
+      return '独立认证、经审批执行与断开均不影响 UI'
+    } finally {
+      try {
+        if (restoreUi) {
+          await rpcOk('servers.connect', { id: created.serverId })
+          await services.ssh.requireReady(created.serverId)
+        }
+      } finally {
+        try { services.aiSsh.disconnect(created.serverId) } finally { dispose() }
+      }
+    }
   })
 
   await step('4.multi', '不同服务器会话同时存在并独立关闭', async () => {
@@ -904,8 +922,10 @@ try {
     }
   }
   await new Promise((done) => httpServer.close(() => done()))
+  if (keepData) console.log('已保留临时测试目录：' + dataDir)
   if (!keepData) {
     try {
+      if (!dataDir.startsWith(join(tmpdir(), 'dsh-remote-ssh-itest-'))) throw new Error('拒绝清理意外目录')
       rmSync(dataDir, { recursive: true, force: true })
     } catch {
       /* 忽略 */

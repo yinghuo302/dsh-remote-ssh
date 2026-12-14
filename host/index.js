@@ -45,9 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/errors.js
+// build-deps/node_modules/asn1/lib/ber/errors.js
 var require_errors = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/errors.js"(exports, module) {
+  "build-deps/node_modules/asn1/lib/ber/errors.js"(exports, module) {
     module.exports = {
       newInvalidAsn1Error: function(msg) {
         var e = new Error();
@@ -59,9 +59,9 @@ var require_errors = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/types.js
+// build-deps/node_modules/asn1/lib/ber/types.js
 var require_types = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/types.js"(exports, module) {
+  "build-deps/node_modules/asn1/lib/ber/types.js"(exports, module) {
     module.exports = {
       EOC: 0,
       Boolean: 1,
@@ -99,9 +99,9 @@ var require_types = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/safer-buffer@2.1.2/node_modules/safer-buffer/safer.js
+// build-deps/node_modules/safer-buffer/safer.js
 var require_safer = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/safer-buffer@2.1.2/node_modules/safer-buffer/safer.js"(exports, module) {
+  "build-deps/node_modules/safer-buffer/safer.js"(exports, module) {
     "use strict";
     var buffer = __require("buffer");
     var Buffer2 = buffer.Buffer;
@@ -167,9 +167,9 @@ var require_safer = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/reader.js
+// build-deps/node_modules/asn1/lib/ber/reader.js
 var require_reader = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/reader.js"(exports, module) {
+  "build-deps/node_modules/asn1/lib/ber/reader.js"(exports, module) {
     var assert = __require("assert");
     var Buffer2 = require_safer().Buffer;
     var ASN1 = require_types();
@@ -332,9 +332,9 @@ var require_reader = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/writer.js
+// build-deps/node_modules/asn1/lib/ber/writer.js
 var require_writer = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/writer.js"(exports, module) {
+  "build-deps/node_modules/asn1/lib/ber/writer.js"(exports, module) {
     var assert = __require("assert");
     var Buffer2 = require_safer().Buffer;
     var ASN1 = require_types();
@@ -575,9 +575,9 @@ var require_writer = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/index.js
+// build-deps/node_modules/asn1/lib/ber/index.js
 var require_ber = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/ber/index.js"(exports, module) {
+  "build-deps/node_modules/asn1/lib/ber/index.js"(exports, module) {
     var errors = require_errors();
     var types = require_types();
     var Reader = require_reader();
@@ -599,9 +599,9 @@ var require_ber = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/index.js
+// build-deps/node_modules/asn1/lib/index.js
 var require_lib = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/asn1@0.2.6/node_modules/asn1/lib/index.js"(exports, module) {
+  "build-deps/node_modules/asn1/lib/index.js"(exports, module) {
     var Ber = require_ber();
     module.exports = {
       Ber,
@@ -611,9 +611,9 @@ var require_lib = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/tweetnacl@0.14.5/node_modules/tweetnacl/nacl-fast.js
+// build-deps/node_modules/tweetnacl/nacl-fast.js
 var require_nacl_fast = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/tweetnacl@0.14.5/node_modules/tweetnacl/nacl-fast.js"(exports, module) {
+  "build-deps/node_modules/tweetnacl/nacl-fast.js"(exports, module) {
     (function(nacl) {
       "use strict";
       var gf = function(init) {
@@ -2831,9 +2831,9 @@ var require_nacl_fast = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/bcrypt-pbkdf@1.0.2/node_modules/bcrypt-pbkdf/index.js
+// build-deps/node_modules/bcrypt-pbkdf/index.js
 var require_bcrypt_pbkdf = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/bcrypt-pbkdf@1.0.2/node_modules/bcrypt-pbkdf/index.js"(exports, module) {
+  "build-deps/node_modules/bcrypt-pbkdf/index.js"(exports, module) {
     "use strict";
     var crypto_hash_sha512 = require_nacl_fast().lowlevel.crypto_hash;
     var BLF_J = 0;
@@ -4084,9 +4084,9 @@ var require_bcrypt_pbkdf = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/constants.js
+// build-deps/node_modules/ssh2/lib/protocol/constants.js
 var require_constants = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/constants.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/constants.js"(exports, module) {
     "use strict";
     var crypto = __require("crypto");
     var cpuInfo;
@@ -4476,9 +4476,9 @@ var require_constants = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/utils.js
+// build-deps/node_modules/ssh2/lib/protocol/utils.js
 var require_utils = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/utils.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/utils.js"(exports, module) {
     "use strict";
     var Ber = require_lib().Ber;
     var DISCONNECT_REASON;
@@ -4793,9 +4793,9 @@ var require_utils = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto/poly1305.js
+// build-deps/node_modules/ssh2/lib/protocol/crypto/poly1305.js
 var require_poly1305 = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto/poly1305.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/crypto/poly1305.js"(exports, module) {
     var createPoly1305 = (function() {
       var _scriptDir = typeof document !== "undefined" && document.currentScript ? document.currentScript.src : void 0;
       if (typeof __filename !== "undefined") _scriptDir = _scriptDir || __filename;
@@ -5221,9 +5221,9 @@ var require_poly1305 = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto.js
+// build-deps/node_modules/ssh2/lib/protocol/crypto.js
 var require_crypto = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/crypto.js"(exports, module) {
     "use strict";
     var {
       createCipheriv: createCipheriv2,
@@ -6545,9 +6545,9 @@ var require_crypto = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/keyParser.js
+// build-deps/node_modules/ssh2/lib/protocol/keyParser.js
 var require_keyParser = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/keyParser.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/keyParser.js"(exports, module) {
     "use strict";
     var {
       createDecipheriv: createDecipheriv2,
@@ -7786,9 +7786,9 @@ ${formatted}-----END ${type} KEY-----`;
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/agent.js
+// build-deps/node_modules/ssh2/lib/agent.js
 var require_agent = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/agent.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/agent.js"(exports, module) {
     "use strict";
     var { Socket } = __require("net");
     var { Duplex } = __require("stream");
@@ -8614,9 +8614,9 @@ var require_agent = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/zlib.js
+// build-deps/node_modules/ssh2/lib/protocol/zlib.js
 var require_zlib = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/zlib.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/zlib.js"(exports, module) {
     "use strict";
     var { kMaxLength } = __require("buffer");
     var {
@@ -8838,9 +8838,9 @@ var require_zlib = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.misc.js
+// build-deps/node_modules/ssh2/lib/protocol/handlers.misc.js
 var require_handlers_misc = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.misc.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/handlers.misc.js"(exports, module) {
     "use strict";
     var {
       bufferSlice,
@@ -9745,9 +9745,9 @@ var require_handlers_misc = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.js
+// build-deps/node_modules/ssh2/lib/protocol/handlers.js
 var require_handlers = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/handlers.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/handlers.js"(exports, module) {
     "use strict";
     var MESSAGE_HANDLERS = new Array(256);
     [
@@ -9764,9 +9764,9 @@ var require_handlers = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/kex.js
+// build-deps/node_modules/ssh2/lib/protocol/kex.js
 var require_kex = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/kex.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/kex.js"(exports, module) {
     "use strict";
     var {
       createDiffieHellman,
@@ -11351,9 +11351,9 @@ var require_kex = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/package.json
+// build-deps/node_modules/ssh2/package.json
 var require_package = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/package.json"(exports, module) {
+  "build-deps/node_modules/ssh2/package.json"(exports, module) {
     module.exports = {
       name: "ssh2",
       version: "1.17.0",
@@ -11406,9 +11406,9 @@ var require_package = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/Protocol.js
+// build-deps/node_modules/ssh2/lib/protocol/Protocol.js
 var require_Protocol = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/Protocol.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/Protocol.js"(exports, module) {
     "use strict";
     var { inspect } = __require("util");
     var { bindingAvailable, NullCipher, NullDecipher } = require_crypto();
@@ -12971,9 +12971,9 @@ var require_Protocol = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/node-fs-compat.js
+// build-deps/node_modules/ssh2/lib/protocol/node-fs-compat.js
 var require_node_fs_compat = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/node-fs-compat.js"(exports) {
+  "build-deps/node_modules/ssh2/lib/protocol/node-fs-compat.js"(exports) {
     "use strict";
     var assert = __require("assert");
     var { inspect } = __require("util");
@@ -13068,9 +13068,9 @@ ${suffix}`;
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/SFTP.js
+// build-deps/node_modules/ssh2/lib/protocol/SFTP.js
 var require_SFTP = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/SFTP.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/protocol/SFTP.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var fs4 = __require("fs");
@@ -16122,9 +16122,9 @@ var require_SFTP = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/Channel.js
+// build-deps/node_modules/ssh2/lib/Channel.js
 var require_Channel = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/Channel.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/Channel.js"(exports, module) {
     "use strict";
     var {
       Duplex: DuplexStream,
@@ -16358,9 +16358,9 @@ var require_Channel = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/utils.js
+// build-deps/node_modules/ssh2/lib/utils.js
 var require_utils2 = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/utils.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/utils.js"(exports, module) {
     "use strict";
     var { SFTP } = require_SFTP();
     var MAX_CHANNEL = 2 ** 32 - 1;
@@ -16638,9 +16638,9 @@ var require_utils2 = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/client.js
+// build-deps/node_modules/ssh2/lib/client.js
 var require_client = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/client.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/client.js"(exports, module) {
     "use strict";
     var {
       createHash: createHash6,
@@ -18447,9 +18447,9 @@ var require_client = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/http-agents.js
+// build-deps/node_modules/ssh2/lib/http-agents.js
 var require_http_agents = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/http-agents.js"(exports) {
+  "build-deps/node_modules/ssh2/lib/http-agents.js"(exports) {
     "use strict";
     var { Agent: HttpAgent } = __require("http");
     var { Agent: HttpsAgent } = __require("https");
@@ -18519,9 +18519,9 @@ var require_http_agents = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/server.js
+// build-deps/node_modules/ssh2/lib/server.js
 var require_server = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/server.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/server.js"(exports, module) {
     "use strict";
     var { Server: netServer } = __require("net");
     var EventEmitter = __require("events");
@@ -19695,9 +19695,9 @@ var require_server = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/keygen.js
+// build-deps/node_modules/ssh2/lib/keygen.js
 var require_keygen = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/keygen.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/keygen.js"(exports, module) {
     "use strict";
     var {
       createCipheriv: createCipheriv2,
@@ -20117,9 +20117,9 @@ var require_keygen = __commonJS({
   }
 });
 
-// ../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/index.js
+// build-deps/node_modules/ssh2/lib/index.js
 var require_lib2 = __commonJS({
-  "../dsh-remote-ssh-build/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/index.js"(exports, module) {
+  "build-deps/node_modules/ssh2/lib/index.js"(exports, module) {
     "use strict";
     var {
       AgentProtocol,

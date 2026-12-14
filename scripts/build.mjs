@@ -1,19 +1,29 @@
 // dsh-remote-ssh — 客户端打包脚本
 // 产出 client/client.js：CJS 包在 window.__ModuleLoader__.load({ id, factory }) 里。
-// 依赖（xterm / codemirror / esbuild）装在 ../dsh-remote-ssh-build/node_modules，不进插件包。
+// 构建依赖默认装在 build-deps/node_modules，不进插件运行时依赖。
 
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertBuildResolution, assertMetafileDependencies } from './build-resolution.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const buildRoot = process.env.DSH_SSH_BUILD_ROOT ? resolve(process.env.DSH_SSH_BUILD_ROOT) : resolve(root, '..', 'dsh-remote-ssh-build')
+const buildRoot = process.env.DSH_SSH_BUILD_ROOT ? resolve(process.env.DSH_SSH_BUILD_ROOT) : join(root, 'build-deps')
 
 // esbuild 只装在构建目录，用 createRequire 从那里解析（插件包本身不带构建依赖）。
 const requireFromBuild = createRequire(join(buildRoot, 'package.json'))
-const { build } = requireFromBuild('esbuild')
+assertBuildResolution(root, buildRoot, ['esbuild'])
+let build
+try { ({ build } = requireFromBuild('esbuild')) } catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error
+  throw new Error(`无法从 ${buildRoot} 加载 esbuild；请先在仓库根目录运行 npm run setup:build，或检查 DSH_SSH_BUILD_ROOT。`, { cause: error })
+}
+const locked = JSON.parse(readFileSync(join(root, 'build-deps', 'package.json'), 'utf8'))
+const clientDeps = Object.keys(locked.dependencies).filter(name => name !== 'ssh2' && name !== 'esbuild').map(name => name === '@codemirror/legacy-modes' ? name + '/mode/shell' : name)
+clientDeps.push('react-dom/client', '@xterm/xterm/css/xterm.css')
+assertBuildResolution(root, buildRoot, clientDeps)
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const outFile = join(root, 'client', 'client.js')
 
@@ -34,8 +44,10 @@ const footer = `
 mkdirSync(join(root, 'client'), { recursive: true })
 
 const result = await build({
+  absWorkingDir: root,
   entryPoints: [join(root, 'src', 'client', 'entry.js')],
   outfile: outFile,
+  write: false,
   bundle: true,
   format: 'cjs',
   platform: 'browser',
@@ -54,7 +66,10 @@ const result = await build({
   logLevel: 'warning'
 })
 
-const size = statSync(outFile).size
+assertMetafileDependencies(root, buildRoot, result.metafile)
+const output = result.outputFiles.find(file => resolve(file.path) === resolve(outFile))
+if (!output) throw new Error('客户端构建没有生成预期输出')
+const size = output.contents.length
 
 // 守卫：插件注入的 CSS 会进入宿主页面全局作用域，任何未加 .lssh 前缀的选择器都会污染整个 UI
 // （曾经因此把 display:inline-flex / line-height:0 打到 <html> 上，整页被压成居中收缩的盒子）。
@@ -77,6 +92,7 @@ for (const rel of cssSources) {
     }
   }
 }
+writeFileSync(outFile, output.contents)
 const outputs = (result.metafile && result.metafile.outputs) || {}
 const entryOut = Object.keys(outputs)[0]
 const inputs = (entryOut && outputs[entryOut] && outputs[entryOut].inputs) || {}
@@ -98,8 +114,10 @@ if (!size) {
 // 另一个文档里没有宿主的 React / ModuleLoader，所以打 IIFE 并把 react + react-dom 一起打进去。
 const popoutOut = join(root, 'client', 'popout.js')
 const popoutResult = await build({
+  absWorkingDir: root,
   entryPoints: [join(root, 'src', 'client', 'popout.js')],
   outfile: popoutOut,
+  write: false,
   bundle: true,
   format: 'iife',
   platform: 'browser',
@@ -112,8 +130,13 @@ const popoutResult = await build({
   minify: true,
   sourcemap: false,
   charset: 'utf8',
+  metafile: true,
   logLevel: 'warning'
 })
+assertMetafileDependencies(root, buildRoot, popoutResult.metafile)
+const popoutOutput = popoutResult.outputFiles.find(file => resolve(file.path) === resolve(popoutOut))
+if (!popoutOutput) throw new Error('独立窗口构建没有生成预期输出')
+writeFileSync(popoutOut, popoutOutput.contents)
 
 // popout 是独立文档，可以写 html/body 级样式（不会注入宿主 UI）。
 const popoutCss = `/* ${pkg.name} ${pkg.version} — 独立窗口基础样式（生成物，请勿手改） */

@@ -1,0 +1,84 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: build-deps/package-lock.json
+      - name: Install locked build dependencies
+        run: npm run setup:build
+      - name: Test dependency setup
+        run: npm run test:build-setup
+      - name: Build host and client
+        run: npm run build
+      - name: Test AI and SSH
+        if: runner.os == 'Linux'
+        run: npm run test:ai
+      - name: Test SSH agent and PTY
+        if: runner.os == 'Linux'
+        run: |
+          npm run test:agent
+          npm run test:pty
+      - name: Test serial and UI
+        if: runner.os == 'Linux'
+        run: |
+          npm run test:serial
+          npm run test:workbench
+      - name: Test Windows serial
+        if: runner.os == 'Windows'
+        run: |
+          node scripts/test-serial-manager.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-serial-windows.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-serial-ui-state.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test release helpers and system probes
+        if: runner.os == 'Linux'
+        run: |
+          npm run test:release
+          npm run test:system
+      - name: Smoke test and bundle check
+        if: runner.os == 'Linux'
+        run: |
+          npm run smoke
+          npm run check
+      - name: End-to-end integration
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/integration.mjs
+          npm run test:integration-recovery
+      - name: Pack current version
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/build-artifact"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/build-artifact"
+          git diff --exit-code -- package.json build-deps/package.json build-deps/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: dsh-remote-ssh-build-${{ github.sha }}
+          path: ${{ runner.temp }}/build-artifact/*.tgz
+          if-no-files-found: error
+          retention-days: 14
