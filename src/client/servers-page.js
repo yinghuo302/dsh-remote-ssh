@@ -18,9 +18,7 @@ import {
   Select,
   Spinner,
   Textarea,
-  injectCss,
-  useConfirm,
-  useMenu
+  injectCss
 } from './ui.js'
 import { errorText, fmtAbsTime, report, rpc } from './api.js'
 import { buildSavePayload } from './server-form.js'
@@ -28,26 +26,21 @@ import { buildSavePayload } from './server-form.js'
 injectCss(
   'shell-servers',
   [
-    '.lssh-side-inner{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;}',
-    '.lssh-side-head{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--lssh-line);flex:none;}',
-    '.lssh-side-title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--lssh-text-2);letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-    '.lssh-side-body{flex:1;min-height:0;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:6px;}',
-    '.lssh-side-foot{padding:8px;border-top:1px solid var(--lssh-line);flex:none;}',
-    '.lssh-side-foot .lssh-btn{width:100%;}',
-    '.lssh-side-empty{padding:18px 10px;}',
-    '.lssh-srv{display:flex;flex-direction:column;gap:3px;padding:7px 8px;border:1px solid transparent;border-radius:var(--lssh-radius);background:var(--lssh-layer1);cursor:pointer;text-align:left;font:inherit;color:inherit;}',
-    '.lssh-srv:hover{border-color:var(--lssh-line-strong);}',
-    '.lssh-srv.is-active{border-color:var(--lssh-brand);background:var(--lssh-layer2);}',
-    '.lssh-srv-top{display:flex;align-items:center;gap:6px;min-width:0;}',
-    '.lssh-srv-name{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-    '.lssh-srv-flag{display:inline-flex;align-items:center;gap:3px;flex:none;color:var(--lssh-text-2);font-size:10.5px;}',
-    '.lssh-srv-addr{font-family:var(--lssh-mono);font-size:11.5px;color:var(--lssh-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-    '.lssh-srv-meta{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--lssh-text-2);min-width:0;flex-wrap:wrap;}',
-    '.lssh-srv-meta .lssh-state-dot{margin-right:1px;}',
-    '.lssh-srv-meta-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-    '.lssh-srv-actions{display:flex;align-items:center;gap:4px;margin-top:3px;}',
-    '.lssh-srv-actions .lssh-btn{height:22px;padding:0 7px;font-size:11.5px;gap:3px;}',
-    '.lssh-srv-err{font-size:11px;color:var(--lssh-error);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '.lssh-server-tools,.lssh-srv,.lssh-srv-actions,.lssh-srv-top{display:flex;align-items:center;gap:8px;min-width:0;}',
+    '.lssh-server-tools{margin-bottom:10px;}',
+    '.lssh-server-tools input{flex:1;min-width:0;}',
+    '.lssh-server-list{display:grid;gap:7px;max-height:52vh;overflow:auto;grid-template-columns:minmax(0,1fr);}',
+    '.lssh-srv{width:100%;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--lssh-line);border-radius:var(--lssh-radius);background:var(--lssh-layer1);text-align:left;font:inherit;color:inherit;}',
+    'button.lssh-srv{cursor:pointer;}',
+    'button.lssh-srv:hover,button.lssh-srv:focus-visible{border-color:var(--lssh-brand);background:var(--lssh-layer2);outline:none;}',
+    '.lssh-srv-info{display:grid;min-width:0;gap:4px;flex:1 1 190px;}',
+    '.lssh-srv-name,.lssh-srv-addr,.lssh-srv-err{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '.lssh-srv-name{font-size:13px;font-weight:600;}',
+    '.lssh-srv-addr{font:12px var(--lssh-mono);color:var(--lssh-text-2);}',
+    '.lssh-srv-meta{font-size:11px;color:var(--lssh-text-2);}',
+    '.lssh-srv-actions{margin-left:auto;gap:4px;flex-wrap:wrap;justify-content:flex-end;}',
+    '.lssh-srv-err,.lssh-srv-actions .lssh-srv-delete{color:var(--lssh-error);}',
+    '.lssh-srv-err{font-size:12px;}',
     '.lssh-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;}',
     '.lssh-form-grid .is-full{grid-column:1 / -1;}',
     '.lssh-form-note{font-size:11.5px;color:var(--lssh-text-2);line-height:1.5;}',
@@ -116,245 +109,109 @@ function sortServers(servers) {
     })
 }
 
-// ── 单张服务器卡片 ──────────────────────────────────────────────────────────
-function ServerCard({ server, state, selected, onSelect, onAction, onEdit, onRemove, onCopyAddress }) {
-  const status = (state && state.status) || 'disconnected'
-  const meta = statusMeta(status)
-  const [menuState, openMenu, closeMenu, menuNode] = useMenu()
-  const address = (server.username || '') + '@' + (server.host || '') + ':' + (server.port || 22)
-  const errorMessage = state && state.error && state.error.message ? state.error.message : null
-
-  const primary = { label: '新建会话', icon: 'plug', endpoint: 'ui.session.create', verb: '新建会话' }
-
-  const menuItems = [
-    { id: 'edit', label: '编辑服务器', icon: 'edit', onClick: () => onEdit(server) },
-    { id: 'copy', label: '复制地址', icon: 'copy', onClick: () => onCopyAddress(server) },
-    { separator: true },
-    { id: 'remove', label: '删除服务器', icon: 'trash', danger: true, onClick: () => onRemove(server) }
-  ]
-
-  return e(
-    'div',
-    {
-      className: 'lssh-srv' + (selected ? ' is-active' : ''),
-      role: 'button',
-      tabIndex: 0,
-      title: address,
-      onClick: () => onSelect(server),
-      onKeyDown: (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onSelect(server)
-        }
-      }
-    },
-    e(
-      'div',
-      { className: 'lssh-srv-top' },
-      e('span', {
-        className: 'lssh-state-dot ' + meta.dot,
-        title: meta.label
-      }),
-      e('span', { className: 'lssh-srv-name' }, server.name || server.host || '(未命名)'),
-      server.hostFingerprint
-        ? e(
-            'span',
-            {
-              className: 'lssh-srv-flag',
-              title: '主机指纹已锁定：' + (server.hostFingerprint.algo || '') + ' ' + (server.hostFingerprint.sha256 || '')
-            },
-            e(Icon, { name: 'lock', size: 12 })
-          )
-        : e(
-            'span',
-            { className: 'lssh-srv-flag', title: '尚未确认主机指纹（首次连接时会弹出确认）' },
-            e(Icon, { name: 'unlock', size: 12 })
-          ),
-      e(IconBtn, {
-        icon: 'dots',
-        size: 13,
-        title: '更多操作',
-        onClick: (event) => {
-          event.stopPropagation()
-          openMenu(event, () => menuItems)
-        }
-      })
-    ),
-    e('div', { className: 'lssh-srv-addr' }, address),
-    e(
-      'div',
-      { className: 'lssh-srv-meta' },
-      e('span', { className: 'lssh-srv-meta-text' }, meta.label),
-      e('span', { className: 'lssh-srv-meta-text' }, '·'),
-      e('span', { className: 'lssh-srv-meta-text' }, formatLastConnected(server))
-    ),
-    errorMessage ? e('div', { className: 'lssh-srv-err', title: errorMessage }, errorMessage) : null,
-    e(
-      'div',
-      { className: 'lssh-srv-actions', onClick: (event) => event.stopPropagation() },
-      e(
-        Btn,
-        {
-          size: 'sm',
-          variant: status === 'connected' ? 'outline' : 'soft',
-          icon: primary.icon,
-          onClick: () => onAction(primary.endpoint, server, primary.verb)
-        },
-        primary.label
-      ),
-      e('span', { style: { flex: 1 } }),
-      e(IconBtn, {
-        icon: 'edit',
-        size: 13,
-        title: '编辑服务器',
-        onClick: (event) => {
-          event.stopPropagation()
-          onEdit(server)
-        }
-      })
-    ),
-    menuNode
-  )
+function serverAddress(server) {
+  const host = server.host || ''
+  return `${server.username || ''}@${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${server.port || 22}`
 }
 
-// ── 服务器列表（左侧栏内容）──────────────────────────────────────────────────
-/** props: { servers, states, selectedId, loading, error, onSelect, onReload, onToast } */
-export function ServersPage(props) {
-  // headless：嵌在 app.js 的服务器抽屉里时用，头部由抽屉自己渲染（避免两套「服务器 · N」标题）
-  const { servers, states, selectedId, loading, error, onSelect, onReload, onToast, onCreateSession, headless } = props
+export function ServersPage({ mode, servers, states, loading, error, onClose, onReload, onToast, onCreateSession }) {
+  const choosing = mode === 'choose'
   const [dialog, setDialog] = useState(null)
-  const [pendingServerId, setPendingServerId] = useState(null)
-  const [confirm, confirmNode] = useConfirm()
-
+  const [pending, setPending] = useState(null)
+  const [problem, setProblem] = useState('')
+  const [query, setQuery] = useState('')
   const sorted = useMemo(() => sortServers(servers), [servers])
+  const search = query.trim().toLowerCase()
+  const visible = sorted.filter(server => !search || `${server.name} ${serverAddress(server)}`.toLowerCase().includes(search))
+  const busy = pending !== null
+  const back = () => { setProblem(''); setDialog(null) }
+  const open = (mode, server) => { setProblem(''); setDialog({ mode, server }) }
 
-  const callAction = useCallback(
-    async (endpoint, server, verb) => {
-      setPendingServerId(server.id)
-      try {
-        if (endpoint === 'ui.session.create') await onCreateSession(server)
-        else await rpc(endpoint, { id: server.id })
-        report('servers', verb + ' 请求已发送', { serverId: server.id, endpoint })
-      } catch (error) {
-        const message = errorText(error)
-        report('servers', verb + '失败', { serverId: server.id, endpoint, message, code: error && error.code })
-        if (onToast) onToast.error(verb + '失败：' + message)
-      } finally {
-        setPendingServerId(null)
-      }
+  async function connect(server) {
+    if (busy) return
+    setPending(server.id)
+    setProblem('')
+    try {
+      await onCreateSession(server)
+      onClose()
+    } catch (err) { setProblem('新建会话失败：' + errorText(err)) }
+    finally { setPending(null) }
+  }
+
+  async function remove(server) {
+    if (busy) return
+    setPending(server.id)
+    setProblem('')
+    try {
+      await rpc('servers.delete', { id: server.id })
+      onToast.success('已删除「' + (server.name || server.host) + '」')
+      await onReload()
+      back()
+    } catch (err) { setProblem('删除失败：' + errorText(err)) }
+    finally { setPending(null) }
+  }
+
+  async function copy(server) {
+    try { await navigator.clipboard.writeText(serverAddress(server)); onToast.success('已复制地址') }
+    catch { onToast.warn('复制失败，请手动选择文本') }
+  }
+
+  const alert = text => text ? e('div', { role: 'alert', className: 'lssh-alert is-danger' }, text) : null
+  if (dialog?.mode === 'remove') {
+    const server = dialog.server
+    return e(Modal, {
+      key: 'delete-' + server.id, title: '删除服务器', width: 450, trapFocus: true, onClose: busy ? undefined : back,
+      footer: e('div', { className: 'lssh-dialog-foot-right' },
+        e(Btn, { onClick: back, disabled: busy }, '取消'),
+        e(Btn, { variant: 'danger', icon: 'trash', onClick: () => remove(server), disabled: busy }, busy ? '删除中…' : '删除'))
+    }, e('div', { className: 'lssh-confirm-body', style: { overflowWrap: 'anywhere' } },
+      e('strong', null, server.name || server.host), e('div', null, serverAddress(server)),
+      e('p', null, '将关闭该服务器的所有会话，丢失未保存的更改，并删除已保存的凭据。此操作无法撤销。'), alert(problem)))
+  }
+  if (dialog) return e(ServerDialog, {
+    ...dialog, onClose: back, onToast,
+    onSaved: () => { setQuery(''); back(); void onReload() }
+  })
+
+  function row(server) {
+    const state = states?.[server.id]
+    const meta = statusMeta(state?.status || 'disconnected')
+    const address = serverAddress(server)
+    const label = pending === server.id ? '连接中…' : '新建会话'
+    return e(choosing ? 'button' : 'div', {
+      className: 'lssh-srv', key: server.id, title: address,
+      ...(choosing ? { type: 'button', disabled: busy, onClick: () => connect(server) } : {})
     },
-    [onToast, onCreateSession]
-  )
+    e('span', { className: 'lssh-srv-info' },
+      e('span', { className: 'lssh-srv-top' }, e('span', { className: 'lssh-state-dot ' + meta.dot }),
+        e('span', { className: 'lssh-srv-name' }, server.name || server.host),
+        e('span', { title: server.hostFingerprint ? '已锁定主机指纹：' + server.hostFingerprint.sha256 : '尚未确认主机指纹' }, e(Icon, { name: server.hostFingerprint ? 'lock' : 'unlock', size: 12 }))),
+      e('span', { className: 'lssh-srv-addr' }, address),
+      e('span', { className: 'lssh-srv-meta' }, meta.label + ' · ' + formatLastConnected(server)),
+      state?.error?.message ? e('span', { className: 'lssh-srv-err', title: state.error.message }, state.error.message) : null),
+    choosing ? e('span', { className: 'lssh-srv-meta' }, pending === server.id ? label : '连接 →') :
+      e('div', { className: 'lssh-srv-actions' },
+        e(IconBtn, { icon: 'copy', title: '复制地址', disabled: busy, onClick: () => copy(server) }),
+        e(Btn, { size: 'sm', title: '编辑服务器', disabled: busy, onClick: () => open('edit', server) }, '编辑'),
+        e(Btn, { size: 'sm', className: 'lssh-srv-delete', title: '删除服务器', disabled: busy, onClick: () => open('remove', server) }, '删除'),
+        e(Btn, { size: 'sm', variant: 'soft', icon: 'plug', disabled: busy, onClick: () => connect(server) }, label)))
+  }
 
-  const copyAddress = useCallback(
-    async (server) => {
-      const text = (server.username || '') + '@' + (server.host || '') + ':' + (server.port || 22)
-      try {
-        await navigator.clipboard.writeText(text)
-        if (onToast) onToast.success('已复制 ' + text)
-      } catch (error) {
-        if (onToast) onToast.warn('复制失败，请手动选择文本')
-      }
-    },
-    [onToast]
-  )
-
-  const removeServer = useCallback(
-    async (server) => {
-      const ok = await confirm({
-        title: '删除服务器',
-        message: '确定删除「' + (server.name || server.host) + '」？这会关闭该服务器所有会话，丢失各窗口未保存的更改，并删除已保存的密码 / 私钥。',
-        confirmText: '删除',
-        danger: true
-      })
-      if (!ok) return
-      try {
-        await rpc('servers.delete', { id: server.id })
-        report('servers', '已删除服务器', { serverId: server.id })
-        if (onToast) onToast.success('已删除「' + (server.name || server.host) + '」')
-        if (onReload) onReload()
-      } catch (error) {
-        const message = errorText(error)
-        report('servers', '删除服务器失败', { serverId: server.id, message, code: error && error.code })
-        if (onToast) onToast.error('删除失败：' + message)
-      }
-    },
-    [confirm, onReload, onToast]
-  )
-
-  const body = loading && !sorted.length
-    ? e('div', { style: { display: 'flex', justifyContent: 'center', padding: '24px 0' } }, e(Spinner, { size: 16 }))
-    : sorted.length === 0
-      ? e(
-          'div',
-          { className: 'lssh-side-empty' },
-          e(Empty, {
-            icon: 'server',
-            title: '还没有服务器',
-            hint: '添加第一台服务器后即可连接并打开 SSH 终端。'
-          })
-        )
-      : sorted.map((server) =>
-          e(ServerCard, {
-            key: server.id,
-            server,
-            state: states ? states[server.id] : null,
-            selected: server.id === selectedId,
-            onSelect,
-            onAction: callAction,
-            onEdit: (target) => setDialog({ mode: 'edit', server: target }),
-            onRemove: removeServer,
-            onCopyAddress: copyAddress
-          })
-        )
-
-  return e(
-    'div',
-    { className: 'lssh-side-inner' },
-    headless
-      ? null
-      : e(
-          'div',
-          { className: 'lssh-side-head' },
-          e(Icon, { name: 'server', size: 14 }),
-          e('span', { className: 'lssh-side-title' }, '服务器' + (sorted.length ? ' · ' + sorted.length : '')),
-          e(IconBtn, { icon: 'refresh', title: '刷新列表', onClick: () => onReload && onReload() })
-        ),
-    error
-      ? e(
-          'div',
-          { className: 'lssh-banner is-error', style: { margin: '6px' } },
-          e(Icon, { name: 'alert', size: 14 }),
-          e('span', { style: { flex: 1 } }, '读取服务器列表失败：' + error),
-          e(Btn, { size: 'sm', variant: 'ghost', icon: 'retry', onClick: () => onReload && onReload() }, '重试')
-        )
-      : null,
-    e('div', { className: 'lssh-side-body lssh-scroll' }, body, pendingServerId ? null : null),
-    e(
-      'div',
-      { className: 'lssh-side-foot' },
-      e(
-        Btn,
-        { variant: 'soft', icon: 'plus', onClick: () => setDialog({ mode: 'create', server: null }) },
-        '添加服务器'
-      )
-    ),
-    dialog
-      ? e(ServerDialog, {
-          key: (dialog.mode || 'create') + ':' + ((dialog.server && dialog.server.id) || 'new'),
-          mode: dialog.mode,
-          server: dialog.server,
-          onClose: () => setDialog(null),
-          onSaved: (saved, mode) => {
-            setDialog(null)
-            if (onReload) onReload()
-            if (mode === 'create' && saved && onSelect) onSelect(saved)
-          },
-          onToast
-        })
-      : null,
-    confirmNode
-  )
+  return e(Modal, {
+    title: choosing ? '选择服务器' : '服务器管理', width: choosing ? 520 : 650, trapFocus: true,
+    onClose: busy ? undefined : onClose,
+    footer: e('div', { className: 'lssh-dialog-foot' },
+      e('span', { className: 'lssh-dialog-foot-left lssh-muted' }, `共 ${visible.length} 台`),
+      e(Btn, { disabled: busy, onClick: onClose }, choosing ? '取消' : '关闭'),
+      e(Btn, { variant: 'primary', icon: 'plus', disabled: busy, onClick: () => open('create', null) }, '添加服务器'))
+  },
+  e('div', { className: 'lssh-server-tools' },
+    e(Input, { value: query, onChange: setQuery, placeholder: '搜索名称、主机或用户名', 'aria-label': '搜索服务器', disabled: busy }),
+    e(IconBtn, { icon: 'refresh', title: '刷新列表', disabled: busy || loading, onClick: onReload })),
+  alert(problem || (error && '读取服务器列表失败：' + error)),
+  e('div', { className: 'lssh-server-list lssh-scroll' },
+    loading && !sorted.length ? e(Spinner, { size: 16 }) : visible.length ? visible.map(row) :
+      e(Empty, { icon: 'server', title: search ? '没有匹配的服务器' : '还没有服务器' })))
 }
 
 // ── 新增 / 编辑服务器 ───────────────────────────────────────────────────────
@@ -566,6 +423,7 @@ export function ServerDialog(props) {
     Modal,
     {
       title: isEdit ? '编辑服务器' : '添加服务器',
+      trapFocus: true,
       subtitle: isEdit ? '保存时密码 / 口令 / 私钥留空表示不修改' : '填写连接信息，密码等凭据会加密保存在本地',
       onClose: busy ? () => {} : onClose,
       footer,

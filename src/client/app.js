@@ -1,5 +1,5 @@
 // dsh-remote-ssh — 主面板（client-shell）
-// 布局：topbar / 会话标签及工具栏 / 服务器与文件侧栏 + 工作台。
+// 布局：topbar / 会话标签及工具栏 / 文件侧栏 + 工作台。
 // 事件流只在这里 subscribe 一次，然后分发给子组件：
 //   ssh / hostkey / auth / auth-done / toast  → 本地状态与弹窗
 //   term / term-exit                          → terminal.js 的 emitTermEvent()
@@ -25,10 +25,6 @@ const CSS = `
 .lssh-files-gutter{flex:0 0 4px;width:4px;cursor:col-resize;background:transparent;transition:background .12s}
 .lssh-files-gutter:hover,.lssh-files-gutter.is-dragging{background:var(--lssh-brand)}
 .lssh-main-col{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--lssh-bg);position:relative}
-.lssh-drawer{display:flex;flex:0 0 300px;width:300px;min-width:0;min-height:0;flex-direction:column;overflow:hidden;background:var(--lssh-layer1);border-right:1px solid var(--lssh-line)}
-.lssh-drawer-head{display:flex;align-items:center;gap:6px;padding:9px 6px 7px 12px;border-bottom:1px solid var(--lssh-line);flex:0 0 auto;background:var(--lssh-sidebar)}
-.lssh-drawer-title{font-size:12px;font-weight:600;letter-spacing:.03em;color:var(--lssh-text-2);white-space:nowrap;flex:1;min-width:0}
-.lssh-drawer-body{flex:1;min-height:0;overflow:auto}
 .lssh-shell-title{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 .lssh-shell-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 .lssh-shell-addr{font-family:var(--lssh-mono);font-size:11.5px;color:var(--lssh-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -66,7 +62,6 @@ injectCss('shell-app', CSS)
 
 const SELECTED_KEY = 'dsh-remote-ssh.selected'
 const ACTIVE_SESSION_KEY = 'dsh-remote-ssh.active-session'
-const SERVERS_OPEN_KEY = 'dsh-remote-ssh.servers-open'
 const FILES_WIDTH_KEY = 'dsh-remote-ssh.filesWidth'
 const FILES_WIDTH_DEFAULT = 280
 const FILES_WIDTH_MIN = 220
@@ -211,7 +206,7 @@ export function App(props) {
   toastRef.current = toast
 
   // 独立窗口（popout）：宿主用 /dsh-remote-ssh/popout?server=<id> 打开一个新页面，
-  // 由 popout.js 渲染 <App standalone popoutServerId={id} />。此时不显示服务器列表/抽屉，
+  // 由 popout.js 渲染 <App standalone popoutServerId={id} />。此时不显示服务器管理，
   // 也不写 SELECTED_KEY（别污染主窗口的选择）。
   const standalone = !!(props && props.standalone)
   const popoutServerId = (props && props.popoutServerId) || null
@@ -253,8 +248,7 @@ export function App(props) {
   const [selectedId, setSelectedId] = useState(() =>
     standalone ? popoutServerId : readStored(SELECTED_KEY, '') || null
   )
-  // 固定侧栏可由用户开关，并跨页面重载保留选择。
-  const [serversOpen, setServersOpen] = useState(() => readStored(SERVERS_OPEN_KEY, '1') !== '0')
+  const [serverDialog, setServerDialog] = useState(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [sessionPanels, setSessionPanels] = useState({})
   const [transfersOpen, setTransfersOpen] = useState(false)
@@ -268,7 +262,7 @@ export function App(props) {
   const [authRequests, setAuthRequests] = useState({})
   const hostkeyRequest = Object.values(hostkeyRequests)[0] || null
   const authRequest = Object.values(authRequests)[0] || null
-  // 首页空态直接弹「新建服务器」对话框（不等用户先进抽屉再点添加）
+  // 首页空态直接弹「新建服务器」对话框
   const [createOpen, setCreateOpen] = useState(false)
 
   const mountedRef = useRef(true)
@@ -568,10 +562,6 @@ export function App(props) {
     }
   }, [])
 
-  useEffect(() => {
-    if (!standalone) writeStored(SERVERS_OPEN_KEY, serversOpen ? '1' : '0')
-  }, [serversOpen, standalone])
-
   // 记住选中的服务器：独立窗口（standalone）不写，避免把 popout 的服务器写回主窗口。
   const rememberSelected = useCallback((id) => {
     if (standaloneRef.current) return
@@ -653,20 +643,9 @@ export function App(props) {
     } catch (error) { toastRef.current.error('关闭串口失败：' + errorText(error)) }
   }, [confirmClose])
 
-  // 空态里的主按钮：开抽屉 + 直接弹新建对话框
-  const openCreateServer = useCallback(() => {
-    setServersOpen(true)
-    setCreateOpen(true)
-    report('app', '首页打开新建服务器对话框')
-  }, [])
-
-  const toggleServers = useCallback(() => {
-    setServersOpen((prev) => {
-      const next = !prev
-      report('app', next ? '显示服务器侧栏' : '隐藏服务器侧栏')
-      return next
-    })
-  }, [])
+  const openCreateServer = () => setCreateOpen(true)
+  const manageServers = () => setServerDialog('manage')
+  const chooseServer = () => setServerDialog('choose')
 
   const setSessionPanel = useCallback((connectionId, name, value) => {
     if (!connectionId) return
@@ -959,12 +938,10 @@ export function App(props) {
         title: '还没有远程服务器',
         hint: '点击「添加服务器」，填写名称、主机、端口、用户名与认证方式，即可使用终端与远程文件。'
       }),
-      // 首页就能直接新建，不用先进抽屉；两个按钮等宽
       e(
         'div',
         { className: 'lssh-empty-actions' },
-        e(Btn, { variant: 'primary', icon: 'plus', onClick: openCreateServer }, '添加服务器'),
-        e(Btn, { variant: 'ghost', icon: 'server', onClick: toggleServers }, '打开服务器列表')
+        e(Btn, { variant: 'primary', icon: 'plus', onClick: openCreateServer }, '添加服务器')
       )
     )
   } else if (!selected) {
@@ -974,13 +951,13 @@ export function App(props) {
       e(Empty, {
         icon: 'terminal',
         title: '选择一个服务器开始',
-        hint: '从左下「服务器」里选择一台，再点击连接。连接成功后这里是终端工作台，左侧可以浏览远程文件。'
+        hint: '点击会话栏的「+」选择服务器，或在服务器管理中编辑连接配置。'
       }),
       e(
         'div',
         { className: 'lssh-empty-actions' },
-        e(Btn, { variant: 'primary', icon: 'plus', onClick: openCreateServer }, '添加服务器'),
-        e(Btn, { variant: 'outline', icon: 'server', onClick: toggleServers }, '打开服务器列表')
+        e(Btn, { variant: 'primary', icon: 'plus', onClick: chooseServer }, '新建 SSH 会话'),
+        e(Btn, { variant: 'outline', icon: 'server', onClick: manageServers }, '服务器管理')
       )
     )
   } else if (!activeSession) {
@@ -1043,36 +1020,15 @@ export function App(props) {
       ]
     : null
 
-  const drawerNode = serversOpen && !standalone
-    ? e(
-        'div',
-        { className: 'lssh-drawer' },
-        e(
-          'div',
-          { className: 'lssh-drawer-head' },
-          // 只保留这一套头部：ServersPage 在抽屉里以 headless 渲染，避免两行「服务器」标题 + 两个 server 图标
-          e('span', { className: 'lssh-drawer-title' }, '服务器' + (servers.length ? ' · ' + servers.length : '')),
-          e(IconBtn, { icon: 'refresh', title: '刷新列表', onClick: refreshClick }),
-          e(IconBtn, { icon: 'close', title: '关闭服务器列表', onClick: () => setServersOpen(false) })
-        ),
-        e(
-          'div',
-          { className: 'lssh-drawer-body' },
-          e(ServersPage, {
-            servers,
-            states: serverUiStates,
-            selectedId,
-            loading,
-            headless: true,
-            error: loadError ? errorText(loadError) : null,
-            onSelect: selectServer,
-            onCreateSession: createSession,
-            onReload: () => load('reload'),
-            onToast: toast
-          })
-        )
-      )
-    : null
+  const serverDialogNode = serverDialog && !standalone ? e(ServersPage, {
+    mode: serverDialog,
+    servers, states: serverUiStates, loading,
+    error: loadError ? errorText(loadError) : null,
+    onClose: () => setServerDialog(null),
+    onCreateSession: createSession,
+    onReload: () => load('reload'),
+    onToast: toast
+  }) : null
 
   const activePanels = sessionPanels[activeConnectionId] || {}
   const sessionTabs = e('div', { className: 'lssh-session-bar' },
@@ -1102,7 +1058,7 @@ export function App(props) {
     e(Icon, { name: 'terminal', size: 13 }),
     e('span', { className: 'lssh-session-tab-title', title: session.path }, session.path),
     e(IconBtn, { icon: 'close', title: '关闭串口会话', onClick: event => { event.stopPropagation(); void closeSerial(session.id) } }))) : null,
-    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: () => setServersOpen(true) }) : null,
+    !standalone ? e(IconBtn, { icon: 'plus', title: '新建 SSH 会话', onClick: chooseServer }) : null,
     !standalone ? e(Btn, { size: 'sm', variant: 'ghost', icon: 'plug', onClick: () => setSerialDialogOpen(true) }, '串口') : null),
     e('div', { className: 'lssh-session-actions' },
       e(IconBtn, { icon: 'hist', title: '快捷命令', disabled: !activeSession, active: !!activePanels.quick, onClick: () => setSessionPanel(activeConnectionId, 'quick') }),
@@ -1128,10 +1084,8 @@ export function App(props) {
             ? null
             : e(IconBtn, {
                 icon: 'server',
-                title: '服务器列表',
-                active: serversOpen,
-                onClick: toggleServers,
-                'data-lssh-drawer-toggle': '1'
+                title: '服务器管理',
+                onClick: manageServers
               }),
           e(IconBtn, {
             icon: 'folder',
@@ -1186,8 +1140,9 @@ export function App(props) {
       ),
       sessionTabs,
       banners.length ? e('div', { className: 'lssh-shell-banners' }, banners) : null,
-      e('div', { className: 'lssh-body' }, drawerNode, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews, serialViews, e(TransfersDock, { onToast: toast, expanded: transfersOpen, onRunningChange: setRunningTransfers, servers })))
+      e('div', { className: 'lssh-body' }, filesColumn, e('div', { className: 'lssh-main-col' }, mainBody, sessionViews, serialViews, e(TransfersDock, { onToast: toast, expanded: transfersOpen, onRunningChange: setRunningTransfers, servers })))
     ),
+    serverDialogNode,
     hostkeyNode,
     authNode,
     createNode,
