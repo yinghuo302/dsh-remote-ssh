@@ -801,7 +801,10 @@
   height: 100%;
 }
 
-.lssh-term-host .xterm-viewport {
+/* xterm's default viewport is black; row-height rounding can expose it on resize. */
+.lssh-term-host .xterm-viewport,
+.lssh-serial-terminal .xterm-viewport {
+  background-color: var(--lssh-term-bg, var(--lssh-bg));
   scrollbar-width: thin;
 }
 

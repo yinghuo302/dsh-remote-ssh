@@ -184,5 +184,5 @@ export function SerialWorkspace({ session, visible, notificationsAvailable, onMi
   const description = session.status === 'connected' ? `${session.path} · ${session.baudRate} baud · ${session.dataBits}${session.parity === 'none' ? 'N' : session.parity === 'even' ? 'E' : 'O'}${session.stopBits}` : session.error || (session.status === 'opening' ? '正在连接…' : '串口已断开')
   return e('div', { className: 'lssh-serial-workspace', hidden: !visible },
     e('div', { className: 'lssh-serial-info' + (session.status === 'error' || readProblem ? ' is-error' : ''), role: 'status', 'aria-live': 'polite' }, readProblem || description),
-    e('div', { ref: host, className: 'lssh-serial-terminal', 'aria-label': '串口终端', 'aria-disabled': session.status !== 'connected' }))
+    e('div', { ref: host, className: 'lssh-serial-terminal', style: { '--lssh-term-bg': terminalTheme(dark).background }, 'aria-label': '串口终端', 'aria-disabled': session.status !== 'connected' }))
 }
